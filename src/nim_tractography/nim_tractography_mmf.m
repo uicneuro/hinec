@@ -179,8 +179,10 @@ function [tracks, meta] = nim_tractography_mmf(nim, options)
 % the plane, Omega_13 = a_3 / (1 + tau B_33), which is the planar march of the
 % suite (Omega_0 / u, u = 1 + sigma_0 tau) at the height of the tract, and a
 % tract keeps the coordinate of its seed along the normal, in the data and in a
-% coast. In the FiberCup runs of 2026-12-01 without this, 11 to 13% of the
-% half-tracks of MMF-4s still ended at the top or bottom of the three slices.
+% coast. In the FiberCup runs of 2026-12-01 without this, 5 to 13% of the
+% tracts of MMF-4s still moved by more than half a voxel in height while they
+% coasted, and 1 to 3% of its half-tracks ended at the top or bottom of the
+% three slices.
 %
 % OPTIONS READ (all defaulted and validated by nim_config_schema; see
 % docs/YAML_CONFIG.md)

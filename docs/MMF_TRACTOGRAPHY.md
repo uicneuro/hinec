@@ -233,13 +233,14 @@ then has no row or column across the plane, the marched curvature is
 and the tract keeps the height of its seed in a coast as well. On curved fibres turned
 by 10 degrees per slice with an untrusted band across them (`tests/unit/TestPlanarField.m`)
 MMF-4s changed its height by up to a quarter of a voxel before this and by nothing
-after it, and in the FiberCup runs of 2026-12-01 without it 11 to 13 % of the half-tracks
-of MMF-4s still ended at the top or bottom of the tissue. The in-plane
+after it, and in the FiberCup runs of 2026-12-01 without it 5 to 13 % of the tracts of
+MMF-4s still moved by more than half a voxel in height and 1 to 3 % of its half-tracks
+still ended at the top or bottom of the tissue. The in-plane
 direction of each voxel, the eigenvalues, FA and the confidence are unchanged.
 `config/fibercup.yml` sets it: the phantom is three slices of tissue between two empty
 ones, the tensor axis tilts out of the plane by a median of 4 degrees (noise, at random
-from voxel to voxel), and without the plane 46 to 58 % of the tracts of this tracker and
-38 % of those of `algorithm: hinec` left the tissue through its top or bottom before
+from voxel to voxel), and without the plane 30 to 46 % of the tracts of this tracker and
+24 % of those of `algorithm: hinec` left the tissue through its top or bottom before
 they reached an end region (runs of 2026-11-27/30). Not for brain data.
 
 **Leaving it.** In the `adaptive` and `reanchor` modes, a tract reaching a trusted

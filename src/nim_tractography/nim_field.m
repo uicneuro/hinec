@@ -35,7 +35,7 @@ function nim = nim_field(nim, options, nim_path)
 %   mmf.hold would otherwise read). For a flat phantom, where the
 %   fibres lie in the plane and that component is noise: on FiberCup (three
 %   slices of tissue) the axis tilts out of the plane by a median of 4 degrees,
-%   and 38 to 58% of the tracts of 2026-11-27/30 left the tissue through its top
+%   and 24 to 46% of the tracts of 2026-11-27/30 left the tissue through its top
 %   or bottom before they reached an end region. The in-plane direction of each
 %   voxel is unchanged; the eigenvalues, FA, the masks, the second and third
 %   eigenvectors and the CSD peaks (the confidence of mmf.confidence csd_peaks)

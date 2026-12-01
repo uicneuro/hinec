@@ -17,15 +17,16 @@
   `e1`, which lies in the plane), but the coast of `mmf.hold` marches the held curvature
   with the transverse block `B_pq = e_p . d e1/d e_q`, and the change of the in-plane
   direction from slice to slice turned an in-plane curvature out of the plane: in the
-  first FiberCup runs in the plane (2026-12-01) 11 to 13 % of the half-tracks of MMF-4s
-  still ended at the top or bottom of the tissue. Without that derivative the march is
+  first FiberCup runs in the plane (2026-12-01) 5 to 13 % of the tracts of MMF-4s still
+  moved by more than half a voxel in height and 1 to 3 % of its half-tracks still ended
+  at the top or bottom of the tissue. Without that derivative the march is
   the planar one of the suite at the height of the tract, and a tract keeps the
   coordinate of its seed along the normal in a coast too. `track_meta.mmf.planar`
   records the plane.
 - For a flat phantom only, where the fibres lie in the plane and that component is
   noise. On FiberCup (three slices of tissue between two empty ones) the axis tilts out
   of the plane by a median of 4 degrees (rms 8), at random from voxel to voxel, and in
-  the runs of 2026-11-27/30 46 to 58 % of the `algorithm: mmf` tracts and 38 % of the
+  the runs of 2026-11-27/30 30 to 46 % of the `algorithm: mmf` tracts and 24 % of the
   `algorithm: hinec` tracts left the tissue through its top or bottom before they
   reached an end region (no connection). Seeds of the middle slice gave 12 to 19 %
   valid tracts against 8 to 12 % for all seeds.

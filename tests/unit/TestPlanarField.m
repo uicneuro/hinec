@@ -4,7 +4,7 @@ classdef TestPlanarField < matlab.unittest.TestCase
 % voxel and brings it back to unit length; every tracker reads nim.evec(:,:,:,:,1), so
 % a tract keeps the coordinate of its seed along that axis. For a flat phantom, where
 % that component is noise: FiberCup is three slices of tissue between two empty ones,
-% and 38 to 58% of its tracts left the tissue through its top or bottom before they
+% and 24 to 46% of its tracts left the tissue through its top or bottom before they
 % reached an end region (runs of 2026-11-27/30).
 %
 % Pinned here: what the switch does to the field (the component is gone, the in-plane
@@ -230,8 +230,8 @@ classdef TestPlanarField < matlab.unittest.TestCase
             % here) turns an in-plane curvature out of the plane. With planar the
             % connection has no derivative along the normal; the last lines run MMF-4s on
             % the same in-plane field without telling the tracker, and its tracts change
-            % height (FiberCup runs of 2026-12-01, before this: 13% of the half-tracks of
-            % MMF-4s still ended at the top or bottom of the tissue).
+            % height (FiberCup runs of 2026-12-01, before this: 5 to 13% of the tracts of
+            % MMF-4s still moved by more than half a voxel in height while they coasted).
             nim = tc.bend();
             evalc('flat = nim_field(nim, struct(''planar'', ''xy''), '''');');
             seed = false(size(nim.FA)); seed(20, 20, 2:4) = true;          % one seed at the centre of each slice
