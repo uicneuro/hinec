@@ -20,7 +20,7 @@ assumes.
 | step | function | what it does | tracker sees the result as |
 |---|---|---|---|
 | 1 | `nim_load_nim` | load the processed dataset from disk | `nim` (dataset fields) |
-| 2 | `nim_field` | build the direction field the config asks for (`field: csd` → FOD peaks; `dti` needs nothing) | `nim.peaks…` |
+| 2 | `nim_field` | build the direction field the config asks for (`field: csd` → FOD peaks; `dti` needs nothing, except with `planar: xy`, `xz` or `yz`, which takes the component along the normal of that plane out of the principal eigenvector) | `nim.peaks…`; with `planar`, `nim.evec(:,:,:,:,1)` in the plane |
 | 3 | *(in `runTractography`)* | decide **where** seeds may go: brain mask ∩ FA ≥ `seeding.fa_min`, or the ROI in `seeding.roi` | `options.seed_mask` |
 | 3b | *(in `runTractography`)* | copy the WM/GM/CSF masks over when `act: true` | `options.wm_mask`, `gm_mask`, `csf_mask` (or `[]`) |
 | **4** | **`nim_tractography_<algorithm>`** | **integrate streamlines** | — |
@@ -68,11 +68,11 @@ Always present for any processed dataset.
 | `bval` | `[V 1]` | b-value per volume |
 | `bvec` | `[V 3]` | unit gradient direction per volume |
 | `img_b0`, `img_bi` | `[X Y Z]`, `[X Y Z V-nb0]` | mean b0 image; diffusion-weighted volumes only |
-| `mask` | `[X Y Z]` | brain mask, 1 inside. Tracking stops on leaving it (`mmf`: since 2026-11-16 not a stop, the tract runs on straight; see MMF_TRACTOGRAPHY.md) |
+| `mask` | `[X Y Z]` | brain mask, 1 inside. Tracking stops on leaving it (`mmf`: with `mmf_mask_stop`, the default since 2026-11-27; without it the tract runs on straight, see MMF_TRACTOGRAPHY.md) |
 | `DT` | `[X Y Z 6]` | diffusion tensor as `[Dxx Dyy Dzz Dxy Dyz Dxz]`; `nim_reshape_d` rebuilds the 3×3 |
 | `evec` | `[X Y Z 3 3]` | eigenvectors: `evec(x,y,z,:,k)` is the k-th, **k = 1 is the principal**. Sign is arbitrary voxel to voxel — see below |
 | `eval` | `[X Y Z 3]` | eigenvalues, descending. `[0 0 0]` where the fit was skipped (mask edge) |
-| `FA` | `[X Y Z]` | fractional anisotropy; the termination criterion (`mmf`: since 2026-11-16 not a stop) |
+| `FA` | `[X Y Z]` | fractional anisotropy; the termination criterion (`mmf`: with `mmf_fa_stop`, the default since 2026-12-01) |
 | `parcellation_mask` | `[X Y Z]` uint16 | region label per voxel, 0 = none |
 | `atlas_labels` | struct | label index → name |
 | `roi_masks` | `containers.Map` | bundle name → `[X Y Z]` logical (ISMRM scoring ROIs); read by `nim_roi_mask` |
@@ -133,12 +133,12 @@ same for the fields a tracker is expected to honour.
 | `seed_density` | `seeding.density` | seeds per seeded voxel — honour it exactly |
 | `seed_strategy` | `seeding.strategy` | `uniform` (deterministic lattice, `nim_seed_offsets`) or `random` |
 | `step_size` | `integrator.step` | `h` in voxels (initial step for adaptive schemes) |
-| `termination_fa` | `termination.fa_min` | stop when the interpolated FA drops below this (`mmf`: since 2026-11-16 not a stop) |
+| `termination_fa` | `termination.fa_min` | stop when the interpolated FA drops below this (`mmf`: with `mmf_fa_stop`, the default since 2026-12-01) |
 | `angle_thresh` | `termination.angle_max` | maximum turn in **degrees per voxel of arc**, i.e. minimum radius of curvature `57.3 / angle_max` voxels. For a fixed step, the test is `turn_this_step / h > angle_thresh` — so the limit means the same thing at every `h` |
 | `max_arc` | `termination.max_arc` | stop a half-track after this arc length in voxels (`max_steps = ceil(max_arc/step)` is the same limit as a count) |
 | `min_length` | `termination.min_arc` | discard a finished track whose chord length `sum(‖diff(track)‖)` is below this |
 | `wm_mask`, `gm_mask`, `csf_mask` | step 3b | `[X Y Z]` when ACT is on, `[]` when off. Trackers decide whether ACT is active from these, not from `act_enabled` |
-| `field` | `tractography.field` | which direction source to read: `dti` → `nim.evec`, `csd` → `nim.peaks` |
+| `field` | `tractography.field` | which direction source to read: `dti` → `nim.evec`, `csd` → `nim.peaks`. With `tractography.planar` (`xy`, `xz`, `yz`; step 2) the principal eigenvector arrives without its component along the normal of that plane, at unit length: a tracker that follows the axis has nothing to do for it; one that differentiates the axis across the plane leaves that derivative out (`options.planar`; `nim_tractography_mmf` does so in its connection, for the coast of `mmf.hold`) |
 
 ### Read these if the scheme applies
 
@@ -155,6 +155,11 @@ same for the fields a tracker is expected to honour.
 | `mmf_coast_max` | `mmf.coast_max` | longest coast (voxels of arc); `mmf` only |
 | `mmf_exit_tol`, `mmf_exit_delay` | `mmf.*` | obsolete since 2026-11-23: accepted and ignored, a warning when finite, resp. not 0 (there is no exit test and no coast beyond the zone); `mmf` only |
 | `mmf_seed_trusted` | `mmf.seed_trusted` | with the scheme on, `true` = a seed in the zone is not tracked (`seeds_skipped`: `zone`); default `true`; `mmf` only |
+| `mmf_mask_stop` | `mmf.mask_stop` | `true` = a half-track ends at its last node inside the propagation mask (`outside_mask`); default `true`; `mmf` only |
+| `mmf_fa_stop` | `mmf.fa_stop` | `true` = a half-track ends at its last node before the first one whose interpolated FA is below `termination_fa` (`fa`); default `true`; `mmf` only |
+| `mmf_confidence` | `mmf.confidence` | `cl` (default, CL of the tensor), `csd_peaks` (1 for one CSD peak, 0 for two or more; needs `nim.npeaks`, `nim.peak_w`) or `map` (the volume in `mmf_confidence_file`); `mmf` only |
+| `mmf_peak_ratio` | `mmf.peak_ratio` | with `csd_peaks`: a peak counts when its weight is at least this fraction of the largest (default 0 = every peak); `mmf` only |
+| `mmf_confidence_file` | `mmf.confidence_file` | with `map`: the confidence volume, NIfTI or MAT (variable `confidence`), on the dataset grid; `mmf` only |
 | `mmf_seed_grace` | `mmf.seed_grace` | with the scheme on, voxels of arc from the seed over which each half-track reads the data whatever the confidence (default 0 = none); `mmf` only |
 | `mmf_gradient_delta` | `mmf.gradient_delta` | central-difference step (voxels) for the derivative of the interpolated principal axis that forms the connection; `mmf` only |
 

@@ -69,7 +69,27 @@ function [tracks, meta] = nim_tractography_mmf(nim, options)
 % nothing with angle_max <= 0). Until then the zero connection of non-tissue
 % entered the buffer, so that a coast after such a run held a reduced or zero
 % curvature, and a coast leaving the zone into non-tissue ran on straight
-% (its coast_max count restarting). Without mmf.hold the run is straight. advanceFrame.m's own help still describes the 'nan' stop (the
+% (its coast_max count restarting). Without mmf.hold the run is straight.
+% SINCE 2026-11-27 the mask stops the tract again (mmf.mask_stop, default true):
+% each half ends at its last node inside the propagation mask (or the brain
+% mask), termination 'outside_mask'. The tracking is causal, so this is the
+% tract that a stop at the mask would give; points without an axis are still no
+% stop inside the mask (the FA floor: mmf.fa_stop, below). mmf.mask_stop false gives the tracker
+% of 2026-11-16 to 2026-11-26, whose tracts left the brain and ended outside
+% every bundle (ISMRM 2015: MMF-4a F1 0 on 2026-11-26).
+% SINCE 2026-12-01 the FA floor stops the tract again (mmf.fa_stop, default
+% true): each half ends at its last node before the first one whose
+% interpolated FA is below termination.fa_min (or not finite), termination
+% 'fa', where the hinec tracker stops and where this one stopped until
+% 2026-11-16. It is the same cut of the finished half as the mask stop, and it
+% is the tract a stop there would give for the same reason. From 2026-11-16 to
+% 2026-11-30 a tract crossed such stretches inside the mask (straight, or on
+% its buffer with mmf.hold) and went on in whatever tissue lay beyond: on
+% ISMRM 2015, 35 to 56% of the arc lay beyond the first node below the floor
+% (F1 0.25 to 0.32 on the same seeds, against 0.46 to 0.48 for the same tracts
+% cut there and 0.41 to 0.42 for the hinec tracker; 2026-12-01). mmf.fa_stop
+% false gives the tracker of 2026-11-27 to 2026-11-30. A point without an axis
+% is still no stop. advanceFrame.m's own help still describes the 'nan' stop (the
 % file is the suite's). The angle
 % limit termination.angle_max (degrees per voxel of arc; through
 % nim_angle_limit it is min(angle_max*h, 90) degrees per step, none for
@@ -102,6 +122,10 @@ function [tracks, meta] = nim_tractography_mmf(nim, options)
 % marched coast that reaches the focus of its fan stops, 'focus'). The confidence
 % is the linear shape CL = (lambda_1 - lambda_2)/lambda_1 of the voxel tensors,
 % interpolated linearly and eroded by mmf.hold_guard voxels, see confidence_at.
+% With mmf.confidence csd_peaks (2026-11-27) it is instead 1 in a voxel with one
+% CSD peak and 0 in a voxel with two or more (NaN with none; a peak counts when
+% its weight is at least mmf.peak_ratio times the largest, every peak with 0),
+% interpolated and eroded the same way; nim_field provisions the peaks.
 % The confidence is NaN outside tissue, which advanceFrame takes for no data and,
 % since 2026-11-24, counts as the zone: the tract crosses a slab of non-tissue on
 % its buffer (see TERMINATION; from 2026-11-16 it crossed it straight, and before
@@ -139,11 +163,36 @@ function [tracks, meta] = nim_tractography_mmf(nim, options)
 % it (zone_free_difference), and the nodal tensor is continued into the zone in the
 % same way (fill_zone), the last two for the nodal connection only.
 %
+% TRACKING IN A PLANE (tractography.planar xy | xz | yz; a flat phantom). Step 2
+% (nim_field) has taken the component along the normal of the plane out of the
+% principal axis, so e1 lies in the plane everywhere. A step in the data then
+% stays in the plane by itself: it turns the frame by the connection along e1,
+% w_1j(e1) = e_j . (e1 . grad) e1, an in-plane derivative of an in-plane vector.
+% A coast does not. advanceFrame marches the held curvature a = (Omega_12,
+% Omega_13) with the transverse block B_pq = e_p . d e1/d e_q of the buffer,
+% a = (I + tau B_0)^-T a_0, and with e_2 the normal and e_3 in the plane the
+% entry B_32 = e_3 . d e1/d(normal), the change of the in-plane direction from
+% slice to slice (voxel noise in a phantom), gives Omega_12 = -tau B_32 a_3 / u:
+% an in-plane curvature turned out of the plane. With a plane the connection
+% therefore has no derivative along the normal (connection_nodal, connection_at).
+% Then B has no row or column across the plane, the marched curvature stays in
+% the plane, Omega_13 = a_3 / (1 + tau B_33), which is the planar march of the
+% suite (Omega_0 / u, u = 1 + sigma_0 tau) at the height of the tract, and a
+% tract keeps the coordinate of its seed along the normal, in the data and in a
+% coast. In the FiberCup runs of 2026-12-01 without this, 5 to 13% of the
+% tracts of MMF-4s still moved by more than half a voxel in height while they
+% coasted, and 1 to 3% of its half-tracks ended at the top or bottom of the
+% three slices.
+%
 % OPTIONS READ (all defaulted and validated by nim_config_schema; see
 % docs/YAML_CONFIG.md)
 %   field              'dti' only. CSD peaks need the incoming tangent to
 %                      choose a peak, and the connection handles of
 %                      advanceFrame are functions of position alone.
+%   planar             'none' (default) | 'xy' | 'xz' | 'yz': the plane step 2
+%                      (nim_field) has put the principal axis into; the
+%                      connection then has no derivative along its normal (see
+%                      TRACKING IN A PLANE)
 %   integrator         'euler' | 'rk2' | 'rk4' -> Lie group order 1 | 2 | 4.
 %                      'rkf45' has no counterpart (the exponential step has no
 %                      embedded error estimate) and is rejected.
@@ -163,6 +212,21 @@ function [tracks, meta] = nim_tractography_mmf(nim, options)
 %   mmf_seed_trusted   with mmf_hold, a seed in the zone is not tracked (default
 %                      true; false, the default on 2026-11-25 only: it is
 %                      tracked, with the grace)
+%   mmf_mask_stop      true (default, 2026-11-27): a half ends at its last node
+%                      inside the propagation mask ('outside_mask'); false: it
+%                      runs on through non-tissue (2026-11-16 to 2026-11-26)
+%   mmf_fa_stop        true (default, 2026-12-01): a half ends at its last node
+%                      before the first one whose interpolated FA is below
+%                      termination_fa ('fa'); false: it crosses such stretches
+%                      inside the mask (2026-11-16 to 2026-11-30)
+%   mmf_confidence     with mmf_hold, 'cl' (default: CL of the tensor) or
+%                      'csd_peaks' (1 for one CSD peak, 0 for two or more;
+%                      needs nim.npeaks and nim.peak_w), and mmf_peak_ratio
+%                      (with csd_peaks: a peak counts when its weight is at least
+%                      this fraction of the largest; default 0 = every peak);
+%                      'map' (2026-11-27): the volume in mmf_confidence_file
+%                      (NIfTI, or MAT with a variable 'confidence'), on the
+%                      dataset grid, e.g. 1 = trusted, 0 = a known crossing
 %   mmf_seed_grace     with mmf_hold, voxels of arc from the seed over which each
 %                      half-track reads the data whatever the confidence (default
 %                      0 = none; with seed_trusted false a seed in the zone then
@@ -211,6 +275,14 @@ if ~strcmp(fld_name, 'dti')
         'advanceFrame are functions of position alone, and selecting a CSD peak needs the incoming ' ...
         'tangent; run field: dti, or use the hinec tracker for CSD.'], fld_name);
 end
+% Tracking in a plane (tractography.planar): the connection has no derivative along the normal
+% of the plane, so that a coast stays in the plane as a step in the data does (see the header).
+plane = lower(char(string(o('planar', 'none'))));
+if ~any(strcmp(plane, {'none', 'xy', 'xz', 'yz'}))
+    error('mmf:planar', 'nim_tractography_mmf: tractography.planar must be none, xy, xz or yz, not ''%s''.', plane);
+end
+normal    = find(strcmp(plane, {'yz', 'xz', 'xy'}));       % the voxel axis along the normal of the plane; empty for none
+conn_axes = setdiff(1:3, normal);                          % the axes along which the connection is differentiated
 integ = lower(char(string(o('integrator', 'rk4'))));
 switch integ
     case 'euler', order = 1;
@@ -255,6 +327,24 @@ if use_hold && o('mmf_exit_delay', 0) ~= 0
             'and ignored: the coast ends at the first trusted node beyond the zone.'], o('mmf_exit_delay', 0));
 end
 seed_trusted = logical(o('mmf_seed_trusted', true));   % the schema default (tractography.mmf.seed_trusted; false on 2026-11-25 only)
+mask_stop    = logical(o('mmf_mask_stop', true));       % the schema default (tractography.mmf.mask_stop, 2026-11-27)
+fa_stop      = logical(o('mmf_fa_stop', true));         % the schema default (tractography.mmf.fa_stop, 2026-12-01)
+confidence   = lower(char(string(o('mmf_confidence', 'cl'))));   % the schema default (tractography.mmf.confidence, 2026-11-27)
+if ~any(strcmp(confidence, {'cl', 'csd_peaks', 'map'}))
+    error('mmf:confidence', 'nim_tractography_mmf: mmf.confidence must be cl, csd_peaks or map, not ''%s''.', confidence);
+end
+confidence_file = char(string(o('mmf_confidence_file', '')));   % with mmf.confidence map (2026-11-27)
+if use_hold && strcmp(confidence, 'map') && isempty(confidence_file)
+    error('mmf:confidence', 'nim_tractography_mmf: mmf.confidence map needs tractography.mmf.confidence_file (a NIfTI or MAT volume on the dataset grid).');
+end
+peak_ratio   = o('mmf_peak_ratio', 0);
+if ~(isnumeric(peak_ratio) && isscalar(peak_ratio) && isreal(peak_ratio) && peak_ratio >= 0 && peak_ratio <= 1)
+    error('mmf:confidence', 'nim_tractography_mmf: tractography.mmf.peak_ratio must be a number in [0, 1].');
+end
+if use_hold && strcmp(confidence, 'csd_peaks') && ~(isfield(nim, 'npeaks') && ~isempty(nim.npeaks) && isfield(nim, 'peak_w'))
+    error('mmf:confidence', ['nim_tractography_mmf: mmf.confidence csd_peaks needs the CSD peaks nim.npeaks and nim.peak_w ' ...
+          '(provisioned by nim_field from tractography.csd.*).']);
+end
 seed_grace   = o('mmf_seed_grace', 0);                  % the schema default (tractography.mmf.seed_grace; 0.25 on 2026-11-25 only)
 if ~(isnumeric(seed_grace) && isscalar(seed_grace) && isreal(seed_grace) && seed_grace >= 0 && isfinite(seed_grace))
     error('mmf:hold', 'nim_tractography_mmf: tractography.mmf.seed_grace must be a finite number >= 0 (voxels).');
@@ -300,7 +390,13 @@ end
 CLI = []; TSI = []; probes = zeros(0, 3);
 if use_hold
     L  = sort(double(nim.eval), 4, 'descend');
-    CL = (L(:, :, :, 1) - L(:, :, :, 2)) ./ L(:, :, :, 1);
+    if strcmp(confidence, 'csd_peaks')             % mmf.confidence csd_peaks (2026-11-27): 1 for one peak, 0 for two or more
+        CL = csd_peak_confidence(nim, peak_ratio);
+    elseif strcmp(confidence, 'map')               % mmf.confidence map (2026-11-27): a given volume, e.g. an oracle crossing map
+        CL = map_confidence(confidence_file, dims);
+    else                                           % mmf.confidence cl, the default
+        CL = (L(:, :, :, 1) - L(:, :, :, 2)) ./ L(:, :, :, 1);
+    end
     CL(~(L(:, :, :, 1) > 0) | ~prop | ~(double(nim.FA) >= termination_fa)) = NaN;
     Ct = CL; Ct(isnan(CL)) = 0;                                     % interpolated over the tissue only: see confidence_at
     CLI = griddedInterpolant({1:dims(1), 1:dims(2), 1:dims(3)}, Ct, 'linear', 'none');
@@ -374,7 +470,7 @@ if strcmp(conn, 'nodal')
     TI = cell(3, 3, 3);
     for a = 1:3
         for b = 1:3
-            for k = 1:3
+            for k = conn_axes                                      % with tractography.planar: not along the normal
                 Tq = vn(:, :, :, a) .* J(:, :, :, b, k);
                 Tq(~ok | ~isfinite(Tq)) = 0;
                 Tq = fill_zone(Tq, zone, trusted);
@@ -394,17 +490,21 @@ fprintf('MMF: moving frames tractography (advanceFrame), order %d, mode %s%s, %s
 % functions, not nested ones: advanceFrame calls the handles from inside its own
 % loops, and nested functions would share this workspace).
 fld = struct('DI', {DI}, 'FAI', FAI, 'prop', prop, 'dims', dims, 'fa_min', termination_fa, 'delta', delta, ...
-             'angle_off', angle_off, 'conn', conn, 'TI', {TI}, ...
+             'angle_off', angle_off, 'conn', conn, 'TI', {TI}, 'axes', conn_axes, ...
              'CLI', CLI, 'TSI', TSI, 'probes', probes, 'hold_min', ifelse(use_hold, hold_min, -Inf));
 fprintf('MMF: connection %s (%s)\n', conn, ifelse(strcmp(conn, 'nodal'), ...
     'computed at the voxel nodes, interpolated', sprintf('central difference %.2g voxel of the interpolated field', delta)));
+if ~isempty(normal)
+    fprintf('MMF: planar=%s: the connection has no derivative along voxel axis %d, so a tract keeps that coordinate of its seed, in the data and in a coast\n', plane, normal);
+end
 names = [reason_names(), {'zone'}];             % why a seed is skipped: e1_at's codes, then a seed in the zone (mmf.seed_trusted)
 hold_args = {};
 if use_hold
     hold_args = {'Confidence', @(X) confidence_at(X, fld), 'HoldMin', hold_min, 'HoldK', hold_k, 'HoldCurvature', hold_mode, ...
                  'CoastMax', round(coast_max / h), 'SeedGrace', seed_grace};   % 'ExitTol', exit_tol, 'ExitDelay', round(exit_delay / h): obsolete 2026-11-23
-    fprintf('MMF: %s through degenerate data, CL below %.3g (%.1f%% of the tissue voxels) eroded by %.3g voxel, from %d trusted nodes, %s, %s\n', ...
-        ifelse(strcmp(hold_mode, 'hold'), 'MMF-4h holds the connection', 'MMF-4s marches the connection'), hold_min, 100 * zone_fraction, hold_guard, hold_k, ...
+    fprintf('MMF: %s through degenerate data, %s below %.3g (%.1f%% of the tissue voxels) eroded by %.3g voxel, from %d trusted nodes, %s, %s\n', ...
+        ifelse(strcmp(hold_mode, 'hold'), 'MMF-4h holds the connection', 'MMF-4s marches the connection'), ...
+        ifelse(strcmp(confidence, 'csd_peaks'), sprintf('confidence csd_peaks (1 for one CSD peak, peak_ratio %g)', peak_ratio), ifelse(strcmp(confidence, 'map'), sprintf('confidence map %s', confidence_file), 'CL')), hold_min, 100 * zone_fraction, hold_guard, hold_k, ...
         ifelse(isfinite(coast_max), sprintf('at most %.3g voxels of arc', coast_max), 'no cap of the coast'), ...
         ifelse(seed_grace > 0, sprintf('no exit test, the data read for %.3g voxel from every seed (seed_grace)', seed_grace), 'no exit test'));
         % ifelse(isfinite(exit_tol), sprintf('exit test %.3g rad', exit_tol), 'no exit test'));   % obsolete 2026-11-23
@@ -475,8 +575,23 @@ for c0 = 1:chunk:numel(live)
             k = idx(q);
             P = Pq{q}; xdrop = zeros(0, 3);
             if ~okend(q) && size(P, 1) > 1, xdrop = P(end, :); P = P(1:end-1, :); end
+            jm = [];
+            if mask_stop                        % mmf.mask_stop (2026-11-27): the half ends at its last node inside the mask
+                vm = round(P); inv = all(vm >= 1, 2) & all(vm <= dims, 2);
+                inm = false(size(P, 1), 1); inm(inv) = prop(sub2ind(dims, vm(inv, 1), vm(inv, 2), vm(inv, 3)));
+                jm = find(~inm(2:end), 1);
+                if ~isempty(jm), P = P(1:jm, :); end
+            end
+            jf = [];
+            if fa_stop && size(P, 1) > 1        % mmf.fa_stop (2026-12-01): the half ends at its last node before the FA floor
+                faP = FAI(P(:, 1), P(:, 2), P(:, 3));
+                jf = find(~(faP(2:end) >= termination_fa), 1);   % below the floor or not finite; the seed is node 1
+                if ~isempty(jf), P = P(1:jf, :); end
+            end
             half{k, dirn} = P;
-            term{k, dirn} = why_stopped(info.stop{q}, P, fr{q}, h, fld, xdrop);
+            if ~isempty(jf), term{k, dirn} = 'fa';               % the cut of P above is the earlier of the two
+            elseif ~isempty(jm), term{k, dirn} = 'outside_mask';
+            else, term{k, dirn} = why_stopped(info.stop{q}, P, fr{q}, h, fld, xdrop); end
             re = info.reanchored{q}(2:size(P, 1));
             n_re = n_re + nnz(re); n_st = n_st + numel(re);
             n_co = n_co + nnz(info.coasted{q}(2:size(P, 1)));
@@ -510,10 +625,10 @@ meta.seed_index  = reshape(find(kept), 1, []);
 meta.seed_points = seed_points(kept, :);
 meta.n_seeds     = n_seeds;
 % meta.mmf.exit_tol and exit_delay: left out since 2026-11-23 (mmf.exit_tol and mmf.exit_delay obsolete)
-meta.mmf = struct('order', order, 'mode', mode, 'reanchor_tol', rtol, 'twist', 'zero', ...
+meta.mmf = struct('order', order, 'mode', mode, 'reanchor_tol', rtol, 'twist', 'zero', 'planar', plane, ...
                   'max_turn_rad', ifelse(angle_off, Inf, maxTurn), 'gradient_delta', delta, 'connection', conn, 'kernel', kernel, ...
                   'hold', hold_mode, 'hold_min', hold_min, 'hold_k', hold_k, 'hold_guard', hold_guard, 'zone_fraction', zone_fraction, ...
-                  'coast_max', coast_max, 'seed_trusted', seed_trusted, 'seed_grace', ifelse(use_hold, seed_grace, 0), ...
+                  'coast_max', coast_max, 'seed_trusted', seed_trusted, 'seed_grace', ifelse(use_hold, seed_grace, 0), 'mask_stop', mask_stop, 'fa_stop', fa_stop, 'confidence', ifelse(use_hold, confidence, 'none'), 'peak_ratio', peak_ratio, 'confidence_file', ifelse(use_hold && strcmp(confidence, 'map'), confidence_file, ''), ...
                   'reanchored_fraction', n_re / max(n_st, 1), 'coasted_fraction', n_co / max(n_st, 1), 'seeds_alive', nnz(alive_seed), ...
                   'seeds_skipped', struct('reason', {reshape(names(has), [], 1)}, 'count', {skipped_cnt(has)}));
 tt = term(alive_seed, :); tt = tt(:); tt = tt(~cellfun(@isempty, tt));
@@ -607,7 +722,7 @@ n  = size(X, 1);
 E  = frames_at(X, fld);
 e1 = reshape(E(:, 1, :), n, 3); e2 = reshape(E(:, 2, :), n, 3); e3 = reshape(E(:, 3, :), n, 3);
 w  = zeros(n, 3, 3, 3);
-for k = 1:3
+for k = fld.axes                                      % with tractography.planar: no derivative along the normal
     Xp = X; Xm = X;                                   % the stencil, one-sided at the faces of the volume
     Xp(:, k) = min(X(:, k) + fld.delta, fld.dims(k));
     Xm(:, k) = max(X(:, k) - fld.delta, 1);
@@ -692,7 +807,7 @@ e1 = reshape(E(:, 1, :), n, 3); e2 = reshape(E(:, 2, :), n, 3); e3 = reshape(E(:
 w  = zeros(n, 3, 3, 3);
 ok = all(isfinite(e1), 2);
 xi = X(ok, :);
-for k = 1:3
+for k = fld.axes                                      % with tractography.planar: no derivative along the normal
     de1 = zeros(nnz(ok), 3);                          % d e1 / dx_k at the query points
     for b = 1:3
         for a = 1:3
@@ -883,4 +998,47 @@ end
 
 function s = ifelse(c, a, b)
 if c, s = a; else, s = b; end
+end
+
+function C = map_confidence(file, dims)
+% mmf.confidence map (2026-11-27): the confidence read from a volume on the dataset grid, a NIfTI
+% (niftiread, stored voxel order, as nim_read) or a MAT file with a variable 'confidence' (or one
+% variable only). Non-finite values are no data, as elsewhere.
+if ~isfile(file)
+    error('mmf:confidence', 'nim_tractography_mmf: mmf.confidence_file ''%s'' does not exist.', file);
+end
+if endsWith(lower(file), '.mat')
+    S = load(file);
+    f = fieldnames(S);
+    if isfield(S, 'confidence'), C = S.confidence;
+    elseif numel(f) == 1,        C = S.(f{1});
+    else, error('mmf:confidence', 'nim_tractography_mmf: %s holds no variable ''confidence''.', file);
+    end
+else
+    C = niftiread(file);
+end
+C = double(C);
+sz = size(C); sz(end+1:3) = 1;
+d = dims; d(end+1:3) = 1;
+if ~isequal(sz(1:3), d(1:3)) || ndims(C) > 3
+    error('mmf:confidence', 'nim_tractography_mmf: the confidence map %s is %s, the dataset grid %s.', file, mat2str(sz), mat2str(d(1:3)));
+end
+end
+
+function C = csd_peak_confidence(nim, ratio)
+% The confidence of mmf.confidence csd_peaks (2026-11-27): 1 in a voxel with one CSD
+% peak, 0 in a voxel with two or more (a crossing), NaN in a voxel with none. With
+% ratio > 0 a peak counts only when its weight is at least ratio times the largest
+% of the voxel (nim.peak_w, X x Y x Z x P; the slots beyond nim.npeaks are unused).
+np = double(nim.npeaks);
+if ratio > 0
+    W  = double(nim.peak_w);
+    P  = size(W, 4);
+    active = reshape(1:P, [1 1 1 P]) <= np;
+    Wa = W; Wa(~active) = -Inf;
+    w1 = max(Wa, [], 4);
+    np = sum(active & W >= ratio * w1, 4);
+end
+C = double(np == 1);
+C(np < 1) = NaN;
 end

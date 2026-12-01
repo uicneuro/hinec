@@ -188,11 +188,11 @@ function [groups, d] = nim_dictionary()
     d.size_b0    = 'number of b0 volumes'; d.size_bi = 'number of diffusion-weighted volumes';
     d.img_b0     = '[X Y Z] mean b0 image'; d.img_bi = '[X Y Z size_bi] diffusion-weighted volumes only';
     d.thrsh_b0   = 'b-value below which a volume counts as b0';
-    d.mask       = '[X Y Z] brain mask, 1 inside. Tracking stops on leaving it (mmf: since 2026-11-16 not a stop, the tract runs on straight)';
+    d.mask       = '[X Y Z] brain mask, 1 inside. Tracking stops on leaving it (mmf: with mmf_mask_stop, the default since 2026-11-27; without it the tract runs on straight)';
     d.DT         = '[X Y Z 6] diffusion tensor as [Dxx Dyy Dzz Dxy Dyz Dxz] (nim_reshape_d)';
-    d.evec       = '[X Y Z 3 3] eigenvectors: evec(x,y,z,:,k) is the k-th, k=1 principal. Sign is ARBITRARY (a line field)';
+    d.evec       = '[X Y Z 3 3] eigenvectors: evec(x,y,z,:,k) is the k-th, k=1 principal. Sign is ARBITRARY (a line field). With tractography.planar the principal one arrives without its component along the normal of the plane';
     d.eval       = '[X Y Z 3] eigenvalues, descending. [0 0 0] where the fit was skipped (mask edge)';
-    d.FA         = '[X Y Z] fractional anisotropy in [0,1]; the termination criterion (mmf: since 2026-11-16 not a stop)';
+    d.FA         = '[X Y Z] fractional anisotropy in [0,1]; the termination criterion (mmf: with mmf_fa_stop, the default since 2026-12-01)';
     d.parcellation_mask      = '[X Y Z] region label per voxel (0 = none); used for ROI seeding / filtering';
     d.parcellation_mask_file = 'path of the label volume';
     d.atlas_labels           = 'label index -> name for parcellation_mask';
@@ -229,6 +229,7 @@ function [groups, d] = options_dictionary()
     d = struct();
     d.algorithm  = {'tractography.algorithm', 'which tracker runTractography dispatches to'};
     d.field      = {'tractography.field', 'direction source: dti (nim.evec) | csd (nim.peaks)'};
+    d.planar     = {'tractography.planar', 'step 2: none | xy | xz | yz - the principal eigenvector has lost its component along the normal of that plane (a flat phantom); nothing to do for a tracker that follows the axis, and one that differentiates it across the plane leaves that derivative out (nim_tractography_mmf: its connection)'};
     d.integrator        = {'tractography.integrator.method', 'stepping scheme name: euler | rk2 | rk4 | rkf45'};
     d.integration_order = {'tractography.integrator.method', 'same choice as a number: 1 | 2 | 4 | 5 (legacy selector, NOT an order claim)'};
     d.step_size    = {'tractography.integrator.step', 'step h in voxels (initial step for rkf45)'};
@@ -248,7 +249,7 @@ function [groups, d] = options_dictionary()
     d.seed_roi_dilate   = {'tractography.seeding.roi_dilate', 'dilation applied to those regions'};
     d.seed_mask     = {'(built in runTractography step 3)', '[X Y Z] logical: seed inside these voxels. THE seed input - the tracker generates seed points from it'};
     d.seed_roi_info = {'(built in runTractography step 3)', 'voxel counts of the ROI seed mask at each masking stage'};
-    d.termination_fa = {'tractography.termination.fa_min', 'stop when interpolated FA drops below this (mmf: since 2026-11-16 not a stop)'};
+    d.termination_fa = {'tractography.termination.fa_min', 'stop when interpolated FA drops below this (mmf: with mmf_fa_stop, the default since 2026-12-01)'};
     d.termination_fa_mode = {'tractography.termination.fa_mode', 'absolute: termination_fa = fa_min | percentile: termination_fa was resolved per scan from this scan''s in-mask FA'};
     d.termination_fa_percentile = {'tractography.termination.fa_percentile', 'percentile used when fa_mode = percentile'};
     d.termination_fa_config = {'(runTractography step 1b)', 'configured fa_min, kept when fa_mode = percentile replaced it'};
@@ -294,6 +295,11 @@ function [groups, d] = options_dictionary()
     d.mmf_exit_tol       = {'tractography.mmf.exit_tol', 'mmf only: OBSOLETE since 2026-11-23, ignored (no exit test; was the largest drift, radians, of a tract leaving the zone)'};
     d.mmf_exit_delay     = {'tractography.mmf.exit_delay', 'mmf only: OBSOLETE since 2026-11-23, ignored (no coast beyond the zone; was the arc of coast beyond its edge, voxels)'};
     d.mmf_seed_trusted   = {'tractography.mmf.seed_trusted', 'mmf only: with hold or march, true = a seed whose confidence is below hold_min is not tracked (seeds_skipped: zone); default true'};
+    d.mmf_mask_stop      = {'tractography.mmf.mask_stop', 'mmf only: true = a half-track ends at its last node inside the propagation mask (outside_mask); default true'};
+    d.mmf_fa_stop        = {'tractography.mmf.fa_stop', 'mmf only: true = a half-track ends at its last node before the first one below the FA floor termination_fa (fa); default true'};
+    d.mmf_confidence     = {'tractography.mmf.confidence', 'mmf only: the confidence of the hold scheme, cl (CL of the tensor, default), csd_peaks (1 for one CSD peak, 0 for two or more) or map (the volume in mmf.confidence_file)'};
+    d.mmf_confidence_file = {'tractography.mmf.confidence_file', 'mmf only, with confidence map: the confidence volume (NIfTI or MAT) on the dataset grid'};
+    d.mmf_peak_ratio     = {'tractography.mmf.peak_ratio', 'mmf only, with csd_peaks: a peak counts when its weight is at least this fraction of the largest (0 = every peak)'};
     d.mmf_seed_grace     = {'tractography.mmf.seed_grace', 'mmf only: with hold or march, voxels of arc from the seed over which the data are read whatever the confidence (default 0 = none)'};
     d.trace     = {'tractography.debug.trace', 'record a per-step trace (position, direction, FA, turn, stop reason) into meta.trace'};
     d.trace_max = {'tractography.debug.trace_max', 'how many seeds to trace, sampled evenly (0 = all)'};
@@ -310,8 +316,8 @@ function [groups, d] = options_dictionary()
     groups(end+1) = struct('title', 'termination', 'fields', {{'termination_fa','termination_fa_mode','termination_fa_percentile','termination_fa_config','angle_thresh','min_length','max_arc','max_steps'}});
     groups(end+1) = struct('title', 'ACT', 'fields', {{'act_enabled','wm_mask','gm_mask','csf_mask'}});
     groups(end+1) = struct('title', 'field construction (consumed in step 2, not by the tracker)', 'fields', ...
-        {{'csd_lmax','csd_peaks_file','csd_max_peaks','csd_peak_thresh','csd_peak_min_sep','csd_n_iter'}});
-    groups(end+1) = struct('title', 'mmf', 'fields', {{'mmf_mode','mmf_reanchor_tol','mmf_gradient_delta','mmf_connection','mmf_max_turn','mmf_hold','mmf_hold_min','mmf_hold_k','mmf_hold_guard','mmf_coast_max','mmf_exit_tol','mmf_exit_delay','mmf_seed_trusted','mmf_seed_grace'}});
+        {{'planar','csd_lmax','csd_peaks_file','csd_max_peaks','csd_peak_thresh','csd_peak_min_sep','csd_n_iter'}});
+    groups(end+1) = struct('title', 'mmf', 'fields', {{'mmf_mode','mmf_reanchor_tol','mmf_gradient_delta','mmf_connection','mmf_max_turn','mmf_hold','mmf_hold_min','mmf_hold_k','mmf_hold_guard','mmf_coast_max','mmf_exit_tol','mmf_exit_delay','mmf_seed_trusted','mmf_seed_grace','mmf_mask_stop','mmf_fa_stop','mmf_confidence','mmf_peak_ratio','mmf_confidence_file'}});
     groups(end+1) = struct('title', 'stitching', 'fields', {{'stitching'}});
     groups(end+1) = struct('title', 'post-processing (steps 5-6, not read by the tracker)', 'fields', ...
         {{'include_roi','exclude_roi','roi_filter_mode','roi_filter_dilate','endpoints_in','contained_in','any_in', ...

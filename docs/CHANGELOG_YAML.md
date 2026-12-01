@@ -1,5 +1,92 @@
 # YAML Configuration Changelog
 
+## 2026-12-01 - `planar`: tracking in a plane, on for FiberCup
+
+- New key `tractography.planar` (`none`, the default, `xy`, `xz` or `yz`; flat option
+  `planar`), applied in step 2 (`nim_field`) for every algorithm with `field: dti`:
+  the principal eigenvector of every voxel loses its component along the normal of
+  that plane of the voxel axes (the third axis, across the slices, for `xy`) and is
+  brought back to unit length. Every tracker reads `nim.evec(:,:,:,:,1)`, so a tract
+  keeps the coordinate of its seed along that axis. The in-plane direction of each
+  voxel is unchanged; the eigenvalues, FA, the masks, the seeds, the second and third
+  eigenvectors and the confidence of `mmf.hold` are left as they are. An axis along
+  the normal takes the in-plane part of the second eigenvector. `field: csd` with a
+  plane is rejected (`nim_field:planarField`).
+- `algorithm: mmf` reads the key as well: with a plane its connection has no derivative
+  along the normal. A step in the data does not need that (it takes the connection along
+  `e1`, which lies in the plane), but the coast of `mmf.hold` marches the held curvature
+  with the transverse block `B_pq = e_p . d e1/d e_q`, and the change of the in-plane
+  direction from slice to slice turned an in-plane curvature out of the plane: in the
+  first FiberCup runs in the plane (2026-12-01) 5 to 13 % of the tracts of MMF-4s still
+  moved by more than half a voxel in height and 1 to 3 % of its half-tracks still ended
+  at the top or bottom of the tissue. Without that derivative the march is
+  the planar one of the suite at the height of the tract, and a tract keeps the
+  coordinate of its seed along the normal in a coast too. `track_meta.mmf.planar`
+  records the plane.
+- For a flat phantom only, where the fibres lie in the plane and that component is
+  noise. On FiberCup (three slices of tissue between two empty ones) the axis tilts out
+  of the plane by a median of 4 degrees (rms 8), at random from voxel to voxel, and in
+  the runs of 2026-11-27/30 30 to 46 % of the `algorithm: mmf` tracts and 24 % of the
+  `algorithm: hinec` tracts left the tissue through its top or bottom before they
+  reached an end region (no connection). Seeds of the middle slice gave 12 to 19 %
+  valid tracts against 8 to 12 % for all seeds.
+- **Behaviour change for `config/fibercup.yml`**, which now sets `planar: xy`: every
+  FiberCup run through it tracks in the plane of the phantom, whatever the algorithm.
+  `--set planar=none` restores the three-dimensional tracking of the earlier runs.
+  No other shipped config sets it.
+
+## 2026-12-01 - `mmf.fa_stop`: MMF tracts stop at the FA floor again
+
+- New key `tractography.mmf.fa_stop` (logical, default `true`; flat option
+  `mmf_fa_stop`), read by `algorithm: mmf`: each half-track ends at its last node
+  before the first one whose interpolated FA is below `termination.fa_min` (or not
+  finite), termination `fa`. `meta.mmf` gains `fa_stop`.
+- **Behaviour change** for every `algorithm: mmf` run: from 2026-11-16 to 2026-11-30
+  a tract crossed stretches below the FA floor inside the mask (straight, or on the
+  buffer with `mmf.hold`) and went on in the tissue beyond, where `algorithm: hinec`
+  stops. On ISMRM 2015 (2026-12-01) 35 to 56 % of the arc of the MMF tracts lay beyond
+  the first node below the floor; cut there, the same tracts score F1 0.46 to 0.48
+  on the same seeds instead of 0.25 to 0.32 (`algorithm: hinec`: 0.41 to 0.42). The
+  tracking is causal, so a stopped track is the start of the free one.
+  `fa_stop: false` restores the tracker of 2026-11-27 to 2026-11-30.
+
+## 2026-11-27 - `mmf.confidence: map`: the hold confidence from a given volume
+
+- `tractography.mmf.confidence` accepts `map`, and the new key
+  `tractography.mmf.confidence_file` (string, default empty; flat option
+  `mmf_confidence_file`) names the volume: a NIfTI (stored voxel order) or a MAT file
+  with a variable `confidence`, on the dataset grid. It is used as the confidence as
+  CL is (NaN outside the tissue, interpolated, eroded, compared with
+  `mmf.hold_min`). Meant for an oracle test, e.g. the FiberCup ground-truth bundles
+  giving 0 only where two of them cross. `meta.mmf` gains `confidence_file`.
+- No behaviour change: `cl` stays the default.
+
+## 2026-11-27 - `mmf.confidence`: the hold confidence from the number of CSD peaks
+
+- New keys `tractography.mmf.confidence` (`cl`, the default, or `csd_peaks`; flat
+  option `mmf_confidence`) and `tractography.mmf.peak_ratio` (numeric in [0, 1],
+  default `0`; `mmf_peak_ratio`), read by `algorithm: mmf` with `mmf.hold` `hold` or
+  `march`. With `csd_peaks` the confidence is 1 in a voxel with one CSD peak, 0 with
+  two or more and NaN with none; a peak counts only when its weight is at least
+  `peak_ratio` times the largest (0 = every peak). `nim_field` provisions the CSD
+  peaks (`tractography.csd.*`, the same cache as `field: csd`) while the tracked
+  field stays dti. `meta.mmf` gains `confidence` and `peak_ratio`.
+- No behaviour change: `cl` is the default.
+
+## 2026-11-27 - `mmf.mask_stop`: MMF tracts stop at the mask again
+
+- New key `tractography.mmf.mask_stop` (logical, default `true`; flat option
+  `mmf_mask_stop`), read by `algorithm: mmf`: each half-track ends at its last node
+  inside the propagation mask (or the brain mask), termination `outside_mask`.
+  `meta.mmf` gains `mask_stop`.
+- **Behaviour change** for every `algorithm: mmf` run: from 2026-11-16 to 2026-11-26
+  a tract that left the mask ran on through non-tissue (straight, or on the buffer
+  with `mmf.hold`) to the face of the volume, so that its ends lay outside every
+  bundle (ISMRM 2015, 2026-11-26: MMF-4a F1 0). The tracking is causal, so a stopped
+  track is the start of the free one. `mask_stop: false` restores the 2026-11-26
+  tracker. The FA floor is still no stop inside the mask (until `mmf.fa_stop`,
+  2026-12-01).
+
 ## 2026-11-26 - `mmf.seed_grace`: an optional grace at the seed; seeds stay in trusted data
 
 - New key `tractography.mmf.seed_grace` (numeric, voxels of arc, default `0` = none;

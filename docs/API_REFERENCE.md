@@ -596,6 +596,7 @@ Everything in the standard table applies, plus:
 | Config key | Option field | Default | Description |
 |---|---|---|---|
 | `field` | `field` | `'dti'` | `'dti'` (principal eigenvector) or `'csd'` (FOD peaks) |
+| `planar` | `planar` | `'none'` | `'xy'`, `'xz'` or `'yz'`: track in that plane of the voxel axes. Step 2 (`nim_field`) removes the component of the principal eigenvector along its normal, for every algorithm with `field: dti`; for a flat phantom (`config/fibercup.yml` sets `xy`) |
 | `interpolation.method` | `interp_method` | `'trilinear'` | `'trilinear'` ($C^0$), `'cubic'` (Keys convolution, $C^1$), `'spline'` ($C^2$) |
 | `interpolation.upsample` | `upsample` | 1 | Sample the field at $1/u$ voxel spacing before building interpolants |
 | `integrator.method` | `integration_order` | `'rk4'` → 4 | `euler`→1, `rk2`→2, `rk4`→4, `rkf45`→5 |
@@ -644,6 +645,7 @@ plus:
 | Config key | Option field | Default | Description |
 |---|---|---|---|
 | `field` | `field` | `'dti'` | `'dti'` only; `'csd'` is rejected (`mmf:field`) |
+| `planar` | `planar` | `'none'` | as for `hinec`: `'xy'`, `'xz'` or `'yz'` tracks in that plane (step 2, `nim_field`). The tracker also leaves the derivative along the normal of the plane out of its connection, which the coast of `mmf.hold` would read; the frame then never leaves the plane, in the data and in a coast |
 | `integrator.method` | `integrator` | `'rk4'` | `euler` / `rk2` / `rk4` → Lie group order 1 / 2 / 4 (Lie-Euler, exponential midpoint, CF4); `rkf45` is rejected (`mmf:integrator`) |
 | `mmf.mode` | `mmf_mode` | `'adaptive'` | `transport` / `reanchor` / `adaptive` — how the carried frame relates to the data frame along the tract |
 | `mmf.reanchor_tol` | `mmf_reanchor_tol` | 0.2 | Drift (radians) between the carried and the data's $\mathbf{e}_1$ at which the adaptive mode re-anchors |
@@ -656,6 +658,11 @@ plus:
 | `mmf.exit_tol` | `mmf_exit_tol` | Inf | Obsolete since 2026-11-23: accepted and ignored, whatever the value (a warning when finite); there is no exit test |
 | `mmf.exit_delay` | `mmf_exit_delay` | 0 | Obsolete since 2026-11-23: accepted and ignored, whatever the value (a warning when not 0); the coast ends at the first trusted node |
 | `mmf.seed_trusted` | `mmf_seed_trusted` | true | With the scheme on, `true` = a seed in the zone (confidence below `hold_min`) is not tracked (`seeds_skipped`: `zone`); `false` was the default on 2026-11-25 only |
+| `mmf.mask_stop` | `mmf_mask_stop` | true | A half-track ends at its last node inside the propagation mask (`outside_mask`); `false` lets it run on through non-tissue (2026-11-16 to 2026-11-26) |
+| `mmf.fa_stop` | `mmf_fa_stop` | true | A half-track ends at its last node before the first one below the FA floor `termination.fa_min` (`fa`); `false` lets it cross such stretches inside the mask (2026-11-16 to 2026-11-30) |
+| `mmf.confidence` | `mmf_confidence` | `cl` | The confidence of the hold scheme: `cl` = CL of the tensor; `csd_peaks` = 1 in a voxel with one CSD peak, 0 with two or more, NaN with none (nim_field provisions the CSD peaks from `tractography.csd.*` although the field stays dti); `map` = the volume in `mmf.confidence_file` (2026-11-27) |
+| `mmf.peak_ratio` | `mmf_peak_ratio` | 0 | With `csd_peaks`: a peak counts only when its weight is at least this fraction of the voxel's largest; 0 = every peak CSD kept (2026-11-27) |
+| `mmf.confidence_file` | `mmf_confidence_file` | `''` | With `map`: the confidence volume, NIfTI or MAT (variable `confidence`), on the dataset grid (2026-11-27) |
 | `mmf.seed_grace` | `mmf_seed_grace` | 0 | With the scheme on, voxels of arc from the seed over which each half-track reads the data whatever the confidence; the nodes fill the buffer (0: none) |
 
 ACT masks (`wm_mask`, `gm_mask`, `csf_mask`) are not used. The angle limit

@@ -99,6 +99,30 @@ tests and these notes) restores it. `advanceFrame.m`'s own help still describes 
 `nan` stop, as the suite's copy does. Leaving the volume stops the tract, and the
 cut boundary point is dropped.
 
+**Since 2026-11-27 the mask stops a tract again** (`mmf.mask_stop`, default `true`):
+each half-track ends at its last node inside the propagation mask (or the brain
+mask), termination `outside_mask`. The tracking is causal, so this is the start of
+the track that runs on without the key, and the straight runs (or coasts) outside
+the brain are gone; inside the mask points without an axis are still no stop (the
+FA floor: next paragraph). `mask_stop: false` restores the tracker of 2026-11-16 to 2026-11-26,
+whose tracts ended at the face of the volume (ISMRM 2015 on 2026-11-26: MMF-4a F1 0,
+99.9 % of its half-tracks leaving the volume).
+
+**Since 2026-12-01 the FA floor stops a tract again** (`mmf.fa_stop`, default `true`):
+each half-track ends at its last node before the first one whose interpolated FA is
+below `termination.fa_min` (or not finite), termination `fa`. That is where
+`algorithm: hinec` stops, and where this tracker stopped until 2026-11-16. It is the
+same cut of the finished half-track as the mask stop, and the tract a stop there
+would give for the same reason. From 2026-11-16 to 2026-11-30 a tract crossed such
+stretches inside the mask (straight, or on its buffer with `mmf.hold`) and went on in
+whatever tissue lay beyond. On ISMRM 2015 (2026-12-01, `termination.fa_min` 0.08)
+80 to 84 % of the half-tracks reached a node below the floor and 35 to 56 % of the
+arc lay beyond it: on the same seeds F1 was 0.25 to 0.32, against 0.46 to 0.48 for
+the same tracts cut at the floor and 0.41 to 0.42 for `algorithm: hinec`. Crossing
+only short stretches (back above the floor within 1, 2 or 4 voxels) scored lower
+than the plain stop, the more the longer the stretch. `fa_stop: false` restores the
+tracker of 2026-11-27 to 2026-11-30. A point without an axis is still no stop.
+
 The angle limit `termination.angle_max` (degrees per voxel of arc, through
 `nim_angle_limit`: `min(angle_max * h, 90)` degrees per step, none for
 `angle_max <= 0`) becomes `advanceFrame`'s `MaxTurn`. It bounds two turns: the
@@ -127,8 +151,9 @@ test of the streamline trackers does. `termination.max_arc` is `advanceFrame`'s
 The reasons are counted over the half-tracks of the seeds that were tracked in
 `meta.termination` (`max_arc`, `angle`, `fa`, `outside_mask`, `outside`,
 `outside_domain`, `no_direction`, and with `mmf.hold` `coast`, `exit` and `focus`,
-see below; since 2026-11-16 `fa`, `outside_mask` and `outside_domain` do not
-occur, see above). Seeds outside tissue or without a
+see below; since 2026-11-16 `outside_domain` does not occur, `outside_mask` occurs
+only with `mmf.mask_stop`, the default since 2026-11-27, and `fa` only with
+`mmf.fa_stop`, the default since 2026-12-01, see above). Seeds outside tissue or without a
 direction are not tracked and are counted by reason in
 `meta.mmf.seeds_skipped`, and so, with `mmf.hold` and `mmf.seed_trusted: true` (the
 default; `false` on 2026-11-25 only), are the seeds in the zone of the scheme
@@ -173,6 +198,51 @@ the erosion (`meta.mmf.zone_fraction`, and on the console), and warns above 40%
 no data: CL is interpolated over the voxels of tissue alone and the erosion reads
 nothing else, so neither the edge of the mask nor the FA floor is a zone.
 
+**The confidence from the number of CSD peaks** (`mmf.confidence: csd_peaks`,
+2026-11-27; `cl` stays the default). On FiberCup (3 mm, b 1500, median FA about
+0.15) CL does not single out the X crossing: its median is 0.18 inside the X and
+0.15 in the rest of the phantom, so no `hold_min` makes the zone the crossing. With
+`csd_peaks` the confidence is 1 in a voxel with one CSD peak, 0 in a voxel with two
+or more and NaN in a voxel with none, interpolated and eroded as CL is; a peak counts
+only when its weight is at least `mmf.peak_ratio` times the largest of the voxel (0,
+the default, counts every peak CSD kept, `tractography.csd.peak_thresh` and
+`max_peaks`). `nim_field` provisions the peaks (the same cached sidecar as
+`field: csd`) while the tracked field stays dti. The confidence takes the values 0
+and 1 at the voxels, so any `hold_min` in (0, 1] gives the same zone at the voxels
+(the interpolation between them still depends on it).
+
+**A given confidence map** (`mmf.confidence: map`, 2026-11-27): the confidence is read
+from `mmf.confidence_file`, a NIfTI or MAT volume on the dataset grid, and used as CL
+is. It serves oracle tests: on FiberCup a map built from the published ground-truth
+bundles (Théberge et al. 2021), 0 where two bundles cross at more than 30 degrees and
+1 elsewhere, makes the zone exactly the crossings.
+
+**Tracking in a plane** (`tractography.planar`, 2026-12-01; step 2, every algorithm with
+`field: dti`). For a flat phantom, `planar: xy` removes the through-plane component of
+the principal eigenvector of every voxel before tracking and brings it back to unit
+length (`nim_field`). Then `e1` lies in the plane everywhere, so does its derivative
+along the tract (the curvature), and a tract keeps the height of its seed while it
+reads the data. A coast needs one thing more. The march (below) carries the held
+curvature with the transverse block `B_pq = e_p . d e1/d e_q`, and with `e_2` the
+normal and `e_3` in the plane its entry `B_32 = e_3 . d e1/d(normal)`, the change of the
+in-plane direction from slice to slice (voxel noise in a phantom), turns an in-plane
+curvature out of the plane: `Omega_12 = -(s - s_0) B_32 a_3 / u`. With a plane the
+tracker therefore leaves the derivative along the normal out of its connection. `B`
+then has no row or column across the plane, the marched curvature is
+`a_3 / (1 + (s - s_0) B_33)`, the planar march of the suite at the height of the tract,
+and the tract keeps the height of its seed in a coast as well. On curved fibres turned
+by 10 degrees per slice with an untrusted band across them (`tests/unit/TestPlanarField.m`)
+MMF-4s changed its height by up to a quarter of a voxel before this and by nothing
+after it, and in the FiberCup runs of 2026-12-01 without it 5 to 13 % of the tracts of
+MMF-4s still moved by more than half a voxel in height and 1 to 3 % of its half-tracks
+still ended at the top or bottom of the tissue. The in-plane
+direction of each voxel, the eigenvalues, FA and the confidence are unchanged.
+`config/fibercup.yml` sets it: the phantom is three slices of tissue between two empty
+ones, the tensor axis tilts out of the plane by a median of 4 degrees (noise, at random
+from voxel to voxel), and without the plane 30 to 46 % of the tracts of this tracker and
+24 % of those of `algorithm: hinec` left the tissue through its top or bottom before
+they reached an end region (runs of 2026-11-27/30). Not for brain data.
+
 **Leaving it.** In the `adaptive` and `reanchor` modes, a tract reaching a trusted
 node is always re-anchored on the data, whatever its heading. The exit test of
 `exit_tol`, which stopped a tract whose heading was more than `exit_tol` off the data
@@ -208,7 +278,9 @@ marched coast whose fan closes to a tenth of its cross-section, the density ten
 times the ring's (`focus`). `angle_max`, when it is active, applies to the coast's
 own rotation.
 **The mask and the FA floor are crossed like the zone** (leaving the volume still
-stops the tract, `outside`): the confidence is NaN outside tissue, which
+stops the tract, `outside`; with `mmf.mask_stop` and `mmf.fa_stop`, the defaults
+since 2026-11-27 and 2026-12-01, the half-track is then cut at the mask and at the
+FA floor, so these crossings show in a track only with the two keys off): the confidence is NaN outside tissue, which
 `advanceFrame` takes for no data, and since 2026-11-24 no data counts as the zone.
 The tract crosses a slab of non-tissue on its buffer, held (`hold`) or marched
 (`march`), its steps there count towards `coast_max`, they never enter the buffer,
@@ -382,7 +454,7 @@ a point in 3-D, at r/r_0 = 0.32 where the cross-section is a tenth); that a trac
 low-CL voxels below the FA floor
 or outside the mask does not coast; the ring across a re-anchoring (circles in a tilted
 plane, two sectors fewer trusted nodes apart than the ring holds: the march stays in
-the plane to 0.04 voxel, against 0.4 to 0.6 with the ring left behind); that the FA floor and the mask inside the zone are crossed; that `exit_delay` is
+the plane to 0.04 voxel, against 0.4 to 0.6 with the ring left behind); that the FA floor and the mask inside the zone end the half-track with `mmf.fa_stop` and `mmf.mask_stop` and are crossed without them; that `exit_delay` is
 ignored; the
 share of the zone and its warning at 40%; that `hold_min` and `hold_k` reach the
 scheme; the signs of the axial data; the trace and the rejected inputs.
@@ -396,7 +468,8 @@ has little left to do, and the scheme's own exit test did that until it was made
 obsolete on 2026-11-23; since then nothing tests the direction on leaving the zone
 with `angle_max: 0`. (The numbers of this
 section and the next were measured before 2026-11-16, when tracts stopped at the mask
-and the FA floor; since then they run on through non-tissue, see Termination, and the
+and the FA floor; from then until `mmf.mask_stop` (2026-11-27) and `mmf.fa_stop`
+(2026-12-01) they ran on through non-tissue, see Termination, and the
 scores would have to be measured again.) With `angle_max` off the stops it made become
 exits, and the scores do not move:
 

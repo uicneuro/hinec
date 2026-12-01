@@ -22,6 +22,26 @@ function nim = nim_field(nim, options, nim_path)
 %                       is provisioned before the dispatch. Supplied peaks use
 %                       the dataset's voxel-axis direction coordinates.
 %
+%   Also: with tractography.mmf.confidence csd_peaks (algorithm mmf, hold or
+%   march) the CSD peaks are provisioned as for 'csd', whatever the field, for
+%   the confidence of the hold scheme (nim_tractography_mmf).
+%
+%   TRACKING IN A PLANE (tractography.planar xy | xz | yz, 2026-12-01; field dti):
+%   the principal eigenvector of every voxel loses its component along the
+%   normal of the plane (the third voxel axis for xy) and is brought back to
+%   unit length, so that every tracker, which reads nim.evec(:,:,:,:,1), keeps
+%   the coordinate of its seed along that axis (nim_tractography_mmf also leaves
+%   the derivative along the normal out of its connection, which the coast of
+%   mmf.hold would otherwise read). For a flat phantom, where the
+%   fibres lie in the plane and that component is noise: on FiberCup (three
+%   slices of tissue) the axis tilts out of the plane by a median of 4 degrees,
+%   and 24 to 46% of the tracts of 2026-11-27/30 left the tissue through its top
+%   or bottom before they reached an end region. The in-plane direction of each
+%   voxel is unchanged; the eigenvalues, FA, the masks, the second and third
+%   eigenvectors and the CSD peaks (the confidence of mmf.confidence csd_peaks)
+%   are left as they are. An axis along the normal (in-plane part below 1e-6)
+%   takes the in-plane part of the second eigenvector. none (default) = off.
+%
 %   nim_path is the path of the nim on disk; the sidecars are written beside it.
 
 if nargin < 2 || isempty(options), options = struct(); end
@@ -32,15 +52,73 @@ if isfield(options, 'field') && ~isempty(options.field)
     fld = lower(char(string(options.field)));
 end
 
+% Tracking in a plane (tractography.planar, 2026-12-01): checked before anything is provisioned.
+plane = lower(char(string(getfield_default(options, 'planar', 'none'))));
+if ~any(strcmp(plane, {'none', 'xy', 'xz', 'yz'}))
+    error('nim_field:planar', 'tractography.planar must be none, xy, xz or yz, not ''%s''.', plane);
+end
+if ~strcmp(plane, 'none') && strcmp(fld, 'csd')
+    error('nim_field:planarField', ...
+        'tractography.planar %s is implemented for field: dti (the principal eigenvector), not for field: csd.', plane);
+end
+
 switch fld
 case 'csd'
     nim = provision_csd(nim, options, nim_path);
 otherwise
     fprintf('field=%s: principal eigenvector from the nim; nothing to provision\n', fld);
 end
+
+if ~strcmp(plane, 'none')
+    nim = planar_axis(nim, plane);
+end
+
+% The mmf tracker's hold scheme can read its confidence from the number of CSD
+% peaks (tractography.mmf.confidence csd_peaks, 2026-11-27) while it tracks the
+% dti field: the peaks are provisioned as for field=csd (same settings, same cache).
+alg  = lower(char(string(getfield_default(options, 'algorithm', ''))));
+conf = lower(char(string(getfield_default(options, 'mmf_confidence', 'cl'))));
+hold = lower(char(string(getfield_default(options, 'mmf_hold', 'march'))));
+if strcmp(conf, 'csd_peaks') && any(strcmp(alg, {'', 'mmf'})) && ~strcmp(hold, 'none') && ...
+        ~(isfield(nim, 'npeaks') && ~isempty(nim.npeaks))
+    fprintf('mmf.confidence=csd_peaks: provisioning the CSD peaks for the confidence of the hold scheme\n');
+    nim = provision_csd(nim, options, nim_path);
+end
 end
 
 % ---------------------------------------------------------------------------
+
+function nim = planar_axis(nim, plane)
+% The principal eigenvector without its component along the normal of the plane,
+% at unit length again (tractography.planar; see the header). Voxels without an
+% axis (zero or not finite) are left as they are.
+k    = find(strcmp(plane, {'yz', 'xz', 'xy'}));          % the voxel axis normal to the plane
+tol  = 1e-6;
+v1   = double(nim.evec(:, :, :, :, 1));
+has  = all(isfinite(v1), 4) & sqrt(sum(v1 .^ 2, 4)) > 0;
+p    = v1; p(:, :, :, k) = 0;
+len  = sqrt(sum(p .^ 2, 4));
+swap = has & len < tol;                                   % the axis lies along the normal
+if any(swap(:)) && size(nim.evec, 5) >= 2
+    v2 = double(nim.evec(:, :, :, :, 2)); v2(:, :, :, k) = 0; v2(~isfinite(v2)) = 0;
+    m  = repmat(swap, [1 1 1 3]); p(m) = v2(m);
+    len = sqrt(sum(p .^ 2, 4));
+end
+noax = has & len < tol;                                   % no in-plane direction at all
+p    = p ./ max(len, tol); p(repmat(noax, [1 1 1 3])) = 0;
+tilt = asind(min(abs(v1(:, :, :, k)) ./ max(sqrt(sum(v1 .^ 2, 4)), realmin), 1));
+m    = repmat(has, [1 1 1 3]); v1(m) = p(m);
+nim.evec(:, :, :, :, 1) = cast(v1, 'like', nim.evec);
+sel = has;
+if isfield(nim, 'mask') && ~isempty(nim.mask) && isequal(size(nim.mask), size(has)) && any(has(:) & nim.mask(:) > 0)
+    sel = has & nim.mask > 0;
+end
+tmed = 0; tmax = 0;
+if any(sel(:)), tmed = median(tilt(sel)); tmax = max(tilt(sel)); end
+fprintf(['planar=%s: the component of the principal eigenvector along voxel axis %d is set to zero in %d voxels ' ...
+         '(tilt out of the plane: median %.1f deg, largest %.1f deg in the mask); %d took the second eigenvector, %d have no in-plane axis\n'], ...
+        plane, k, nnz(has), tmed, tmax, nnz(swap & ~noax), nnz(noax));
+end
 
 function nim = provision_csd(nim, options, nim_path)
 % CSD FOD peaks are needed by ANY tracker running field=csd (hinec and stitching), so
