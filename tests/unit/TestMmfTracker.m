@@ -224,8 +224,10 @@ classdef TestMmfTracker < matlab.unittest.TestCase
             % comes round the circle and crosses it straight to max_arc. Until then both
             % stopped at the edge of the mask ('outside_mask'), as they do again since
             % 2026-11-27 with mmf.mask_stop (the default; see stopsAtTheMaskByDefault).
+            % mmf.fa_stop (2026-12-01) is off as well: the half in the blocked half-plane
+            % leaves the annulus (FA 0 beyond r = 27) before it reaches the face.
             nim = tc.Nim; nim.mask(:, 1:30, :) = false;
-            o = tc.Opts; o.propagation_mask = nim.mask; o.mmf_mask_stop = false;
+            o = tc.Opts; o.propagation_mask = nim.mask; o.mmf_mask_stop = false; o.mmf_fa_stop = false;
             for integ = {'euler', 'rk2', 'rk4'}
                 o.integrator = integ{1};
                 evalc('[T, meta] = nim_tractography_mmf(nim, o);');
@@ -258,6 +260,40 @@ classdef TestMmfTracker < matlab.unittest.TestCase
             tc.verifyEqual(Q(j0 - i0 + 1 : j0 - i0 + size(P, 1), :), P, 'AbsTol', 1e-12, 'the stopped track is the start of the free one');
         end
 
+        function stopsAtTheFaFloorByDefault(tc)
+            % mmf.fa_stop (2026-12-01, default true): a half ends at its last node before the
+            % first one whose interpolated FA is below termination_fa, 'fa', where the hinec
+            % tracker stops and where this one stopped until 2026-11-16, and is the first
+            % nodes of the half that runs on without it (the tracking is causal). The cliff
+            % of reportsVolumeStopsAndRunsThroughAnFaCliff, inside the mask: FA 1 up to
+            % z = 45 and 0 from z = 46, so the FA read at a node falls linearly between them
+            % (0.25 at z = 45.75, the last node at or above a floor of 0.1, and 0 at z = 46).
+            dims = [20 20 60];
+            nim = tc.straightNim(dims); nim.FA(:, :, 46:end) = 0;
+            tc.verifyTrue(tc.Opts.mmf_fa_stop, 'the schema default reaches the options');
+            o = tc.Opts; o.seed_mask = false(dims); o.seed_mask(10, 11, 30) = true;
+            o.max_arc = 100; o.max_steps = 400; o.termination_fa = 0.1;
+            FAI = griddedInterpolant(nim.FA, 'linear');
+            for integ = {'euler', 'rk4'}
+                o.integrator = integ{1}; o.mmf_fa_stop = true;
+                evalc('[T, meta] = nim_tractography_mmf(nim, o);');
+                tc.assertNumElements(T, 1, integ{1});
+                tc.verifyTrue(meta.mmf.fa_stop, integ{1});
+                tc.verifyEqual(tc.countOf(meta, 'fa'), 1, integ{1});          % the forward half, at the cliff
+                tc.verifyEqual(tc.countOf(meta, 'outside'), 1, integ{1});     % the backward half, at the face z = 1
+                P = T{1};
+                tc.verifyTrue(all(FAI(P) >= o.termination_fa), [integ{1} ': every node at or above the floor']);
+                tc.verifyEqual(max(P(:, 3)), 45.75, 'AbsTol', 1e-9, [integ{1} ': the last node before the floor']);
+                o.mmf_fa_stop = false;
+                evalc('[T0, m0] = nim_tractography_mmf(nim, o);');
+                tc.verifyFalse(m0.mmf.fa_stop, integ{1});
+                tc.verifyEqual(tc.countOf(m0, 'fa'), 0, integ{1});
+                Q = T0{1}; [~, i0] = min(sum((P - meta.seed_points(1, :)) .^ 2, 2)); [~, j0] = min(sum((Q - meta.seed_points(1, :)) .^ 2, 2));
+                tc.verifyGreaterThan(size(Q, 1), size(P, 1), integ{1});
+                tc.verifyEqual(Q(j0 - i0 + 1 : j0 - i0 + size(P, 1), :), P, 'AbsTol', 1e-12, [integ{1} ': the stopped track is the start of the free one']);
+            end
+        end
+
         function propagationMaskTakesPrecedenceOverTheBrainMask(tc)
             nim = tc.Nim; nim.mask(:, 1:30, :) = false;
             o = tc.Opts; o.propagation_mask = tc.Nim.mask;
@@ -281,11 +317,14 @@ classdef TestMmfTracker < matlab.unittest.TestCase
                 tc.verifyEqual(meta.termination.count, 2, integ{1});
                 tc.verifyTrue(all(T{1}(:, 3) >= 1 & T{1}(:, 3) <= 60), integ{1});
                 % An FA cliff at z = 46: since 2026-11-16 (a non-finite connection is
-                % taken as zero) it no longer stops the forward half with 'fa': the
-                % half runs on straight through the voxels below the floor to the
-                % face of the volume.
+                % taken as zero) it does not stop the tracking, and without mmf.fa_stop
+                % the forward half has no 'fa' stop: it runs on straight through the
+                % voxels below the floor to the face of the volume. (With mmf.fa_stop,
+                % the default since 2026-12-01, the half is cut at the cliff: see
+                % stopsAtTheFaFloorByDefault.)
                 nf = nim; nf.FA(:, :, 46:end) = 0;
-                evalc('[T, meta] = nim_tractography_mmf(nf, o);');
+                of = o; of.mmf_fa_stop = false;
+                evalc('[T, meta] = nim_tractography_mmf(nf, of);');
                 tc.verifyEqual(tc.countOf(meta, 'fa'), 0, integ{1});
                 tc.verifyEqual(tc.countOf(meta, 'outside'), 2, integ{1});
                 tc.verifyGreaterThan(max(T{1}(:, 3)), 59, integ{1});
@@ -397,12 +436,13 @@ classdef TestMmfTracker < matlab.unittest.TestCase
             % Density 8 on two voxels: the sub-voxel lattice of nim_seed_offsets,
             % seed_points aligned with the tracks, and min_length applied to the
             % arc length: on the circle through (46, 31) the forward half leaves a
-            % mask at y > 40 after ~10 voxels and, since 2026-11-16 not stopped there,
+            % mask at y > 40 after ~10 voxels and, since 2026-11-16 not stopped there
+            % (mmf.mask_stop and mmf.fa_stop off),
             % runs on straight to the face of the volume (the backward half runs its
             % 60 before coming round), ~95 voxels in all; the circle through (36, 31)
             % runs the full 120.
             nim = tc.Nim; nim.mask(:, 41:end, :) = false;
-            o = tc.Opts; o.seed_density = 8; o.propagation_mask = nim.mask; o.mmf_mask_stop = false;
+            o = tc.Opts; o.seed_density = 8; o.propagation_mask = nim.mask; o.mmf_mask_stop = false; o.mmf_fa_stop = false;
             o.seed_mask = false(size(FA)); o.seed_mask(46, 31, 5) = true; o.seed_mask(36, 31, 5) = true;
             evalc('[T, meta] = nim_tractography_mmf(nim, o);');
             tc.verifyEqual(meta.n_seeds, 16);
@@ -977,8 +1017,10 @@ classdef TestMmfTracker < matlab.unittest.TestCase
             % Rays through a point in 3-D, kappa = 0, B = I/r. Inwards the fan closes and the
             % density the march carries, 1/u = (r_0/r)^2, reaches ten times its value at
             % r/r_0 = 0.32: 'focus'. The hold has no fan and runs into the hole around the
-            % centre (FA 0), which since 2026-11-16 (a non-finite connection is taken as
-            % zero) no longer stops it with 'fa': it crosses the hole straight.
+            % centre (FA 0, inside the mask). With mmf.fa_stop (the default since 2026-12-01)
+            % it ends there, 'fa', at its last node whose interpolated FA is at or above the
+            % floor; without it (2026-11-16 to 2026-11-30: a non-finite connection is taken
+            % as zero) it crosses the hole straight.
             d = [41 41 41]; ctr = 21;
             [X, Y, Z] = ndgrid(1:d(1), 1:d(2), 1:d(3));
             x = X - ctr; y = Y - ctr; z = Z - ctr; r = sqrt(x.^2 + y.^2 + z.^2); r(r == 0) = 1;
@@ -1002,13 +1044,20 @@ classdef TestMmfTracker < matlab.unittest.TestCase
             tc.verifyGreaterThan(rn(size(rec.pos, 1)) / rn(k), 0.27);
             tc.verifyLessThan(rn(size(rec.pos, 1)) / rn(k), 0.42);
             o.mmf_hold = 'hold';
+            u = [9 9 5] / norm([9 9 5]);                               % the ray of the seed
+            FAI = griddedInterpolant(nim.FA, 'linear');
+            evalc('[T, meta] = nim_tractography_mmf(nim, o);');        % mmf.fa_stop (default)
+            tc.verifyEqual(tc.countOf(meta, 'focus'), 0);
+            tc.verifyEqual(tc.countOf(meta, 'fa'), 1);
+            tc.verifyTrue(all(FAI(T{1}) >= o.termination_fa), 'with fa_stop every node is at or above the floor');
+            tc.verifyGreaterThan(min((T{1} - ctr) * u.'), 0, 'with fa_stop the hold does not cross the hole');
+            o.mmf_fa_stop = false;
             evalc('[T, meta] = nim_tractography_mmf(nim, o);');
             tc.verifyEqual(tc.countOf(meta, 'focus'), 0);
             tc.verifyEqual(tc.countOf(meta, 'fa'), 0);
             rr = sqrt(sum((T{1} - ctr) .^ 2, 2));
             tc.verifyLessThan(min(rr), 2.5);
             tc.verifyGreaterThan(nnz(rr < 1.5), 0, 'the hold enters the hole');
-            u = [9 9 5] / norm([9 9 5]);                               % the ray of the seed
             tc.verifyLessThan(min((T{1} - ctr) * u.'), -1.5, 'and crosses it to the far side');
         end
         function theFaFloorAndTheMaskAreCrossedInTheZone(tc)
@@ -1018,7 +1067,9 @@ classdef TestMmfTracker < matlab.unittest.TestCase
             % non-finite connection is taken as zero: the coast crosses the slab and both
             % halves go on round the circle to max_arc. Since 2026-11-27 the mask stops a
             % tract again (mmf.mask_stop, the default): the half that meets the slab ends
-            % there ('outside_mask'); without it, it crosses as before.
+            % there ('outside_mask'); without it, it crosses as before. Since 2026-12-01 the
+            % FA floor does the same (mmf.fa_stop, the default): the half ends at its last
+            % node before the slab ('fa') and is the start of the half that crosses it.
             [nim, ~, phi] = tc.spiralNim(pi/2);
             nim = tc.degenerate(nim, phi > deg2rad(60) & phi < deg2rad(80));
             cut = phi > deg2rad(68) & phi < deg2rad(72);
@@ -1026,12 +1077,21 @@ classdef TestMmfTracker < matlab.unittest.TestCase
             o = tc.holdOpts('hold'); o.seed_mask = seed; o.termination_fa = 0.5;
             n1 = nim; n1.FA(cut) = 0.1;
             onCircle = @(P) max(abs(hypot(P(:, 1) - tc.C, P(:, 2) - tc.C) - tc.R0));
-            evalc('[T, meta] = nim_tractography_mmf(n1, o);');
+            FAI = griddedInterpolant(n1.FA, 'linear');
+            tc.verifyTrue(o.mmf_fa_stop, 'the schema default reaches the options of the scheme');
+            evalc('[T, meta] = nim_tractography_mmf(n1, o);');          % mmf.fa_stop (default)
+            tc.verifyEqual(tc.countOf(meta, 'fa'), 1);
+            tc.verifyEqual(tc.countOf(meta, 'max_arc'), 1);
+            tc.verifyTrue(all(FAI(T{1}) >= o.termination_fa), 'with fa_stop every node is at or above the floor');
+            P = T{1}; s0 = meta.seed_points(1, :);
+            o1 = o; o1.mmf_fa_stop = false;
+            evalc('[T, meta] = nim_tractography_mmf(n1, o1);');
             tc.verifyEqual(tc.countOf(meta, 'fa'), 0);
             tc.verifyEqual(tc.countOf(meta, 'max_arc'), 2);
-            FAI = griddedInterpolant(n1.FA, 'linear');
             tc.verifyGreaterThan(nnz(FAI(T{1}) < o.termination_fa), 0, 'the coast crosses the slab below the floor');
             tc.verifyLessThan(onCircle(T{1}), 0.5);
+            Q = T{1}; [~, i0] = min(sum((P - s0) .^ 2, 2)); [~, j0] = min(sum((Q - s0) .^ 2, 2));
+            tc.verifyEqual(Q(j0 - i0 + 1 : j0 - i0 + size(P, 1), :), P, 'AbsTol', 1e-12, 'the stopped track is the start of the one that crosses the slab');
             n2 = nim; n2.mask(cut) = false; n2.FA = tc.Nim.FA;
             evalc('[T, meta] = nim_tractography_mmf(n2, o);');          % mmf.mask_stop (default)
             tc.verifyEqual(tc.countOf(meta, 'outside_mask'), 1);

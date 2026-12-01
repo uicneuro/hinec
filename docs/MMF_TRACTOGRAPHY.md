@@ -103,10 +103,25 @@ cut boundary point is dropped.
 each half-track ends at its last node inside the propagation mask (or the brain
 mask), termination `outside_mask`. The tracking is causal, so this is the start of
 the track that runs on without the key, and the straight runs (or coasts) outside
-the brain are gone; inside the mask the FA floor and points without an axis are
-still no stop. `mask_stop: false` restores the tracker of 2026-11-16 to 2026-11-26,
+the brain are gone; inside the mask points without an axis are still no stop (the
+FA floor: next paragraph). `mask_stop: false` restores the tracker of 2026-11-16 to 2026-11-26,
 whose tracts ended at the face of the volume (ISMRM 2015 on 2026-11-26: MMF-4a F1 0,
 99.9 % of its half-tracks leaving the volume).
+
+**Since 2026-12-01 the FA floor stops a tract again** (`mmf.fa_stop`, default `true`):
+each half-track ends at its last node before the first one whose interpolated FA is
+below `termination.fa_min` (or not finite), termination `fa`. That is where
+`algorithm: hinec` stops, and where this tracker stopped until 2026-11-16. It is the
+same cut of the finished half-track as the mask stop, and the tract a stop there
+would give for the same reason. From 2026-11-16 to 2026-11-30 a tract crossed such
+stretches inside the mask (straight, or on its buffer with `mmf.hold`) and went on in
+whatever tissue lay beyond. On ISMRM 2015 (2026-12-01, `termination.fa_min` 0.08)
+80 to 84 % of the half-tracks reached a node below the floor and 35 to 56 % of the
+arc lay beyond it: on the same seeds F1 was 0.25 to 0.32, against 0.46 to 0.48 for
+the same tracts cut at the floor and 0.41 to 0.42 for `algorithm: hinec`. Crossing
+only short stretches (back above the floor within 1, 2 or 4 voxels) scored lower
+than the plain stop, the more the longer the stretch. `fa_stop: false` restores the
+tracker of 2026-11-27 to 2026-11-30. A point without an axis is still no stop.
 
 The angle limit `termination.angle_max` (degrees per voxel of arc, through
 `nim_angle_limit`: `min(angle_max * h, 90)` degrees per step, none for
@@ -136,8 +151,9 @@ test of the streamline trackers does. `termination.max_arc` is `advanceFrame`'s
 The reasons are counted over the half-tracks of the seeds that were tracked in
 `meta.termination` (`max_arc`, `angle`, `fa`, `outside_mask`, `outside`,
 `outside_domain`, `no_direction`, and with `mmf.hold` `coast`, `exit` and `focus`,
-see below; since 2026-11-16 `fa` and `outside_domain` do not occur, and
-`outside_mask` only with `mmf.mask_stop`, the default since 2026-11-27, see above). Seeds outside tissue or without a
+see below; since 2026-11-16 `outside_domain` does not occur, `outside_mask` occurs
+only with `mmf.mask_stop`, the default since 2026-11-27, and `fa` only with
+`mmf.fa_stop`, the default since 2026-12-01, see above). Seeds outside tissue or without a
 direction are not tracked and are counted by reason in
 `meta.mmf.seeds_skipped`, and so, with `mmf.hold` and `mmf.seed_trusted: true` (the
 default; `false` on 2026-11-25 only), are the seeds in the zone of the scheme
@@ -236,7 +252,9 @@ marched coast whose fan closes to a tenth of its cross-section, the density ten
 times the ring's (`focus`). `angle_max`, when it is active, applies to the coast's
 own rotation.
 **The mask and the FA floor are crossed like the zone** (leaving the volume still
-stops the tract, `outside`): the confidence is NaN outside tissue, which
+stops the tract, `outside`; with `mmf.mask_stop` and `mmf.fa_stop`, the defaults
+since 2026-11-27 and 2026-12-01, the half-track is then cut at the mask and at the
+FA floor, so these crossings show in a track only with the two keys off): the confidence is NaN outside tissue, which
 `advanceFrame` takes for no data, and since 2026-11-24 no data counts as the zone.
 The tract crosses a slab of non-tissue on its buffer, held (`hold`) or marched
 (`march`), its steps there count towards `coast_max`, they never enter the buffer,
@@ -410,7 +428,7 @@ a point in 3-D, at r/r_0 = 0.32 where the cross-section is a tenth); that a trac
 low-CL voxels below the FA floor
 or outside the mask does not coast; the ring across a re-anchoring (circles in a tilted
 plane, two sectors fewer trusted nodes apart than the ring holds: the march stays in
-the plane to 0.04 voxel, against 0.4 to 0.6 with the ring left behind); that the FA floor and the mask inside the zone are crossed; that `exit_delay` is
+the plane to 0.04 voxel, against 0.4 to 0.6 with the ring left behind); that the FA floor and the mask inside the zone end the half-track with `mmf.fa_stop` and `mmf.mask_stop` and are crossed without them; that `exit_delay` is
 ignored; the
 share of the zone and its warning at 40%; that `hold_min` and `hold_k` reach the
 scheme; the signs of the axial data; the trace and the rejected inputs.
@@ -424,7 +442,8 @@ has little left to do, and the scheme's own exit test did that until it was made
 obsolete on 2026-11-23; since then nothing tests the direction on leaving the zone
 with `angle_max: 0`. (The numbers of this
 section and the next were measured before 2026-11-16, when tracts stopped at the mask
-and the FA floor; since then they run on through non-tissue, see Termination, and the
+and the FA floor; from then until `mmf.mask_stop` (2026-11-27) and `mmf.fa_stop`
+(2026-12-01) they ran on through non-tissue, see Termination, and the
 scores would have to be measured again.) With `angle_max` off the stops it made become
 exits, and the scores do not move:
 

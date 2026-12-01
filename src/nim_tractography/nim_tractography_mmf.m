@@ -73,10 +73,23 @@ function [tracks, meta] = nim_tractography_mmf(nim, options)
 % SINCE 2026-11-27 the mask stops the tract again (mmf.mask_stop, default true):
 % each half ends at its last node inside the propagation mask (or the brain
 % mask), termination 'outside_mask'. The tracking is causal, so this is the
-% tract that a stop at the mask would give; the FA floor and points without an
-% axis are still no stop inside the mask. mmf.mask_stop false gives the tracker
+% tract that a stop at the mask would give; points without an axis are still no
+% stop inside the mask (the FA floor: mmf.fa_stop, below). mmf.mask_stop false gives the tracker
 % of 2026-11-16 to 2026-11-26, whose tracts left the brain and ended outside
-% every bundle (ISMRM 2015: MMF-4a F1 0 on 2026-11-26). advanceFrame.m's own help still describes the 'nan' stop (the
+% every bundle (ISMRM 2015: MMF-4a F1 0 on 2026-11-26).
+% SINCE 2026-12-01 the FA floor stops the tract again (mmf.fa_stop, default
+% true): each half ends at its last node before the first one whose
+% interpolated FA is below termination.fa_min (or not finite), termination
+% 'fa', where the hinec tracker stops and where this one stopped until
+% 2026-11-16. It is the same cut of the finished half as the mask stop, and it
+% is the tract a stop there would give for the same reason. From 2026-11-16 to
+% 2026-11-30 a tract crossed such stretches inside the mask (straight, or on
+% its buffer with mmf.hold) and went on in whatever tissue lay beyond: on
+% ISMRM 2015, 35 to 56% of the arc lay beyond the first node below the floor
+% (F1 0.25 to 0.32 on the same seeds, against 0.46 to 0.48 for the same tracts
+% cut there and 0.41 to 0.42 for the hinec tracker; 2026-12-01). mmf.fa_stop
+% false gives the tracker of 2026-11-27 to 2026-11-30. A point without an axis
+% is still no stop. advanceFrame.m's own help still describes the 'nan' stop (the
 % file is the suite's). The angle
 % limit termination.angle_max (degrees per voxel of arc; through
 % nim_angle_limit it is min(angle_max*h, 90) degrees per step, none for
@@ -177,6 +190,10 @@ function [tracks, meta] = nim_tractography_mmf(nim, options)
 %   mmf_mask_stop      true (default, 2026-11-27): a half ends at its last node
 %                      inside the propagation mask ('outside_mask'); false: it
 %                      runs on through non-tissue (2026-11-16 to 2026-11-26)
+%   mmf_fa_stop        true (default, 2026-12-01): a half ends at its last node
+%                      before the first one whose interpolated FA is below
+%                      termination_fa ('fa'); false: it crosses such stretches
+%                      inside the mask (2026-11-16 to 2026-11-30)
 %   mmf_confidence     with mmf_hold, 'cl' (default: CL of the tensor) or
 %                      'csd_peaks' (1 for one CSD peak, 0 for two or more;
 %                      needs nim.npeaks and nim.peak_w), and mmf_peak_ratio
@@ -278,6 +295,7 @@ if use_hold && o('mmf_exit_delay', 0) ~= 0
 end
 seed_trusted = logical(o('mmf_seed_trusted', true));   % the schema default (tractography.mmf.seed_trusted; false on 2026-11-25 only)
 mask_stop    = logical(o('mmf_mask_stop', true));       % the schema default (tractography.mmf.mask_stop, 2026-11-27)
+fa_stop      = logical(o('mmf_fa_stop', true));         % the schema default (tractography.mmf.fa_stop, 2026-12-01)
 confidence   = lower(char(string(o('mmf_confidence', 'cl'))));   % the schema default (tractography.mmf.confidence, 2026-11-27)
 if ~any(strcmp(confidence, {'cl', 'csd_peaks', 'map'}))
     error('mmf:confidence', 'nim_tractography_mmf: mmf.confidence must be cl, csd_peaks or map, not ''%s''.', confidence);
@@ -528,9 +546,16 @@ for c0 = 1:chunk:numel(live)
                 jm = find(~inm(2:end), 1);
                 if ~isempty(jm), P = P(1:jm, :); end
             end
+            jf = [];
+            if fa_stop && size(P, 1) > 1        % mmf.fa_stop (2026-12-01): the half ends at its last node before the FA floor
+                faP = FAI(P(:, 1), P(:, 2), P(:, 3));
+                jf = find(~(faP(2:end) >= termination_fa), 1);   % below the floor or not finite; the seed is node 1
+                if ~isempty(jf), P = P(1:jf, :); end
+            end
             half{k, dirn} = P;
-            if isempty(jm), term{k, dirn} = why_stopped(info.stop{q}, P, fr{q}, h, fld, xdrop);
-            else, term{k, dirn} = 'outside_mask'; end
+            if ~isempty(jf), term{k, dirn} = 'fa';               % the cut of P above is the earlier of the two
+            elseif ~isempty(jm), term{k, dirn} = 'outside_mask';
+            else, term{k, dirn} = why_stopped(info.stop{q}, P, fr{q}, h, fld, xdrop); end
             re = info.reanchored{q}(2:size(P, 1));
             n_re = n_re + nnz(re); n_st = n_st + numel(re);
             n_co = n_co + nnz(info.coasted{q}(2:size(P, 1)));
@@ -567,7 +592,7 @@ meta.n_seeds     = n_seeds;
 meta.mmf = struct('order', order, 'mode', mode, 'reanchor_tol', rtol, 'twist', 'zero', ...
                   'max_turn_rad', ifelse(angle_off, Inf, maxTurn), 'gradient_delta', delta, 'connection', conn, 'kernel', kernel, ...
                   'hold', hold_mode, 'hold_min', hold_min, 'hold_k', hold_k, 'hold_guard', hold_guard, 'zone_fraction', zone_fraction, ...
-                  'coast_max', coast_max, 'seed_trusted', seed_trusted, 'seed_grace', ifelse(use_hold, seed_grace, 0), 'mask_stop', mask_stop, 'confidence', ifelse(use_hold, confidence, 'none'), 'peak_ratio', peak_ratio, 'confidence_file', ifelse(use_hold && strcmp(confidence, 'map'), confidence_file, ''), ...
+                  'coast_max', coast_max, 'seed_trusted', seed_trusted, 'seed_grace', ifelse(use_hold, seed_grace, 0), 'mask_stop', mask_stop, 'fa_stop', fa_stop, 'confidence', ifelse(use_hold, confidence, 'none'), 'peak_ratio', peak_ratio, 'confidence_file', ifelse(use_hold && strcmp(confidence, 'map'), confidence_file, ''), ...
                   'reanchored_fraction', n_re / max(n_st, 1), 'coasted_fraction', n_co / max(n_st, 1), 'seeds_alive', nnz(alive_seed), ...
                   'seeds_skipped', struct('reason', {reshape(names(has), [], 1)}, 'count', {skipped_cnt(has)}));
 tt = term(alive_seed, :); tt = tt(:); tt = tt(~cellfun(@isempty, tt));

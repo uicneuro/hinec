@@ -292,6 +292,7 @@ tractography:
     seed_trusted: true       # true: with hold or march, a seed in the zone is not tracked
     seed_grace: 0            # voxels of arc from the seed read whatever the confidence
     mask_stop: true          # a tract ends at its last node inside the mask
+    fa_stop: true            # a tract ends at its last node before the FA floor (termination.fa_min)
     confidence: cl           # hold confidence: cl (tensor CL), csd_peaks (1 for one CSD peak, 0 for two or more)
                              # or map (the volume in confidence_file)
     peak_ratio: 0            # csd_peaks only: a peak counts when >= this fraction of the largest (0 = every peak)

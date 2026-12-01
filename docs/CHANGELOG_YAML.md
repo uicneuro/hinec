@@ -1,5 +1,20 @@
 # YAML Configuration Changelog
 
+## 2026-12-01 - `mmf.fa_stop`: MMF tracts stop at the FA floor again
+
+- New key `tractography.mmf.fa_stop` (logical, default `true`; flat option
+  `mmf_fa_stop`), read by `algorithm: mmf`: each half-track ends at its last node
+  before the first one whose interpolated FA is below `termination.fa_min` (or not
+  finite), termination `fa`. `meta.mmf` gains `fa_stop`.
+- **Behaviour change** for every `algorithm: mmf` run: from 2026-11-16 to 2026-11-30
+  a tract crossed stretches below the FA floor inside the mask (straight, or on the
+  buffer with `mmf.hold`) and went on in the tissue beyond, where `algorithm: hinec`
+  stops. On ISMRM 2015 (2026-12-01) 35 to 56 % of the arc of the MMF tracts lay beyond
+  the first node below the floor; cut there, the same tracts score F1 0.46 to 0.48
+  on the same seeds instead of 0.25 to 0.32 (`algorithm: hinec`: 0.41 to 0.42). The
+  tracking is causal, so a stopped track is the start of the free one.
+  `fa_stop: false` restores the tracker of 2026-11-27 to 2026-11-30.
+
 ## 2026-11-27 - `mmf.confidence: map`: the hold confidence from a given volume
 
 - `tractography.mmf.confidence` accepts `map`, and the new key
@@ -34,7 +49,8 @@
   with `mmf.hold`) to the face of the volume, so that its ends lay outside every
   bundle (ISMRM 2015, 2026-11-26: MMF-4a F1 0). The tracking is causal, so a stopped
   track is the start of the free one. `mask_stop: false` restores the 2026-11-26
-  tracker. The FA floor is still no stop inside the mask.
+  tracker. The FA floor is still no stop inside the mask (until `mmf.fa_stop`,
+  2026-12-01).
 
 ## 2026-11-26 - `mmf.seed_grace`: an optional grace at the seed; seeds stay in trusted data
 
