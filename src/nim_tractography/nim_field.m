@@ -30,7 +30,9 @@ function nim = nim_field(nim, options, nim_path)
 %   the principal eigenvector of every voxel loses its component along the
 %   normal of the plane (the third voxel axis for xy) and is brought back to
 %   unit length, so that every tracker, which reads nim.evec(:,:,:,:,1), keeps
-%   the coordinate of its seed along that axis. For a flat phantom, where the
+%   the coordinate of its seed along that axis (nim_tractography_mmf also leaves
+%   the derivative along the normal out of its connection, which the coast of
+%   mmf.hold would otherwise read). For a flat phantom, where the
 %   fibres lie in the plane and that component is noise: on FiberCup (three
 %   slices of tissue) the axis tilts out of the plane by a median of 4 degrees,
 %   and 38 to 58% of the tracts of 2026-11-27/30 left the tissue through its top

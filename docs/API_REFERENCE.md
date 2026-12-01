@@ -645,7 +645,7 @@ plus:
 | Config key | Option field | Default | Description |
 |---|---|---|---|
 | `field` | `field` | `'dti'` | `'dti'` only; `'csd'` is rejected (`mmf:field`) |
-| `planar` | `planar` | `'none'` | as for `hinec`: `'xy'`, `'xz'` or `'yz'` tracks in that plane (step 2, `nim_field`); the frame then never leaves it, in the data and in a coast |
+| `planar` | `planar` | `'none'` | as for `hinec`: `'xy'`, `'xz'` or `'yz'` tracks in that plane (step 2, `nim_field`). The tracker also leaves the derivative along the normal of the plane out of its connection, which the coast of `mmf.hold` would read; the frame then never leaves the plane, in the data and in a coast |
 | `integrator.method` | `integrator` | `'rk4'` | `euler` / `rk2` / `rk4` → Lie group order 1 / 2 / 4 (Lie-Euler, exponential midpoint, CF4); `rkf45` is rejected (`mmf:integrator`) |
 | `mmf.mode` | `mmf_mode` | `'adaptive'` | `transport` / `reanchor` / `adaptive` — how the carried frame relates to the data frame along the tract |
 | `mmf.reanchor_tol` | `mmf_reanchor_tol` | 0.2 | Drift (radians) between the carried and the data's $\mathbf{e}_1$ at which the adaptive mode re-anchors |

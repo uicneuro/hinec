@@ -163,11 +163,34 @@ function [tracks, meta] = nim_tractography_mmf(nim, options)
 % it (zone_free_difference), and the nodal tensor is continued into the zone in the
 % same way (fill_zone), the last two for the nodal connection only.
 %
+% TRACKING IN A PLANE (tractography.planar xy | xz | yz; a flat phantom). Step 2
+% (nim_field) has taken the component along the normal of the plane out of the
+% principal axis, so e1 lies in the plane everywhere. A step in the data then
+% stays in the plane by itself: it turns the frame by the connection along e1,
+% w_1j(e1) = e_j . (e1 . grad) e1, an in-plane derivative of an in-plane vector.
+% A coast does not. advanceFrame marches the held curvature a = (Omega_12,
+% Omega_13) with the transverse block B_pq = e_p . d e1/d e_q of the buffer,
+% a = (I + tau B_0)^-T a_0, and with e_2 the normal and e_3 in the plane the
+% entry B_32 = e_3 . d e1/d(normal), the change of the in-plane direction from
+% slice to slice (voxel noise in a phantom), gives Omega_12 = -tau B_32 a_3 / u:
+% an in-plane curvature turned out of the plane. With a plane the connection
+% therefore has no derivative along the normal (connection_nodal, connection_at).
+% Then B has no row or column across the plane, the marched curvature stays in
+% the plane, Omega_13 = a_3 / (1 + tau B_33), which is the planar march of the
+% suite (Omega_0 / u, u = 1 + sigma_0 tau) at the height of the tract, and a
+% tract keeps the coordinate of its seed along the normal, in the data and in a
+% coast. In the FiberCup runs of 2026-12-01 without this, 11 to 13% of the
+% half-tracks of MMF-4s still ended at the top or bottom of the three slices.
+%
 % OPTIONS READ (all defaulted and validated by nim_config_schema; see
 % docs/YAML_CONFIG.md)
 %   field              'dti' only. CSD peaks need the incoming tangent to
 %                      choose a peak, and the connection handles of
 %                      advanceFrame are functions of position alone.
+%   planar             'none' (default) | 'xy' | 'xz' | 'yz': the plane step 2
+%                      (nim_field) has put the principal axis into; the
+%                      connection then has no derivative along its normal (see
+%                      TRACKING IN A PLANE)
 %   integrator         'euler' | 'rk2' | 'rk4' -> Lie group order 1 | 2 | 4.
 %                      'rkf45' has no counterpart (the exponential step has no
 %                      embedded error estimate) and is rejected.
@@ -250,6 +273,14 @@ if ~strcmp(fld_name, 'dti')
         'advanceFrame are functions of position alone, and selecting a CSD peak needs the incoming ' ...
         'tangent; run field: dti, or use the hinec tracker for CSD.'], fld_name);
 end
+% Tracking in a plane (tractography.planar): the connection has no derivative along the normal
+% of the plane, so that a coast stays in the plane as a step in the data does (see the header).
+plane = lower(char(string(o('planar', 'none'))));
+if ~any(strcmp(plane, {'none', 'xy', 'xz', 'yz'}))
+    error('mmf:planar', 'nim_tractography_mmf: tractography.planar must be none, xy, xz or yz, not ''%s''.', plane);
+end
+normal    = find(strcmp(plane, {'yz', 'xz', 'xy'}));       % the voxel axis along the normal of the plane; empty for none
+conn_axes = setdiff(1:3, normal);                          % the axes along which the connection is differentiated
 integ = lower(char(string(o('integrator', 'rk4'))));
 switch integ
     case 'euler', order = 1;
@@ -437,7 +468,7 @@ if strcmp(conn, 'nodal')
     TI = cell(3, 3, 3);
     for a = 1:3
         for b = 1:3
-            for k = 1:3
+            for k = conn_axes                                      % with tractography.planar: not along the normal
                 Tq = vn(:, :, :, a) .* J(:, :, :, b, k);
                 Tq(~ok | ~isfinite(Tq)) = 0;
                 Tq = fill_zone(Tq, zone, trusted);
@@ -457,10 +488,13 @@ fprintf('MMF: moving frames tractography (advanceFrame), order %d, mode %s%s, %s
 % functions, not nested ones: advanceFrame calls the handles from inside its own
 % loops, and nested functions would share this workspace).
 fld = struct('DI', {DI}, 'FAI', FAI, 'prop', prop, 'dims', dims, 'fa_min', termination_fa, 'delta', delta, ...
-             'angle_off', angle_off, 'conn', conn, 'TI', {TI}, ...
+             'angle_off', angle_off, 'conn', conn, 'TI', {TI}, 'axes', conn_axes, ...
              'CLI', CLI, 'TSI', TSI, 'probes', probes, 'hold_min', ifelse(use_hold, hold_min, -Inf));
 fprintf('MMF: connection %s (%s)\n', conn, ifelse(strcmp(conn, 'nodal'), ...
     'computed at the voxel nodes, interpolated', sprintf('central difference %.2g voxel of the interpolated field', delta)));
+if ~isempty(normal)
+    fprintf('MMF: planar=%s: the connection has no derivative along voxel axis %d, so a tract keeps that coordinate of its seed, in the data and in a coast\n', plane, normal);
+end
 names = [reason_names(), {'zone'}];             % why a seed is skipped: e1_at's codes, then a seed in the zone (mmf.seed_trusted)
 hold_args = {};
 if use_hold
@@ -589,7 +623,7 @@ meta.seed_index  = reshape(find(kept), 1, []);
 meta.seed_points = seed_points(kept, :);
 meta.n_seeds     = n_seeds;
 % meta.mmf.exit_tol and exit_delay: left out since 2026-11-23 (mmf.exit_tol and mmf.exit_delay obsolete)
-meta.mmf = struct('order', order, 'mode', mode, 'reanchor_tol', rtol, 'twist', 'zero', ...
+meta.mmf = struct('order', order, 'mode', mode, 'reanchor_tol', rtol, 'twist', 'zero', 'planar', plane, ...
                   'max_turn_rad', ifelse(angle_off, Inf, maxTurn), 'gradient_delta', delta, 'connection', conn, 'kernel', kernel, ...
                   'hold', hold_mode, 'hold_min', hold_min, 'hold_k', hold_k, 'hold_guard', hold_guard, 'zone_fraction', zone_fraction, ...
                   'coast_max', coast_max, 'seed_trusted', seed_trusted, 'seed_grace', ifelse(use_hold, seed_grace, 0), 'mask_stop', mask_stop, 'fa_stop', fa_stop, 'confidence', ifelse(use_hold, confidence, 'none'), 'peak_ratio', peak_ratio, 'confidence_file', ifelse(use_hold && strcmp(confidence, 'map'), confidence_file, ''), ...
@@ -686,7 +720,7 @@ n  = size(X, 1);
 E  = frames_at(X, fld);
 e1 = reshape(E(:, 1, :), n, 3); e2 = reshape(E(:, 2, :), n, 3); e3 = reshape(E(:, 3, :), n, 3);
 w  = zeros(n, 3, 3, 3);
-for k = 1:3
+for k = fld.axes                                      % with tractography.planar: no derivative along the normal
     Xp = X; Xm = X;                                   % the stencil, one-sided at the faces of the volume
     Xp(:, k) = min(X(:, k) + fld.delta, fld.dims(k));
     Xm(:, k) = max(X(:, k) - fld.delta, 1);
@@ -771,7 +805,7 @@ e1 = reshape(E(:, 1, :), n, 3); e2 = reshape(E(:, 2, :), n, 3); e3 = reshape(E(:
 w  = zeros(n, 3, 3, 3);
 ok = all(isfinite(e1), 2);
 xi = X(ok, :);
-for k = 1:3
+for k = fld.axes                                      % with tractography.planar: no derivative along the normal
     de1 = zeros(nnz(ok), 3);                          % d e1 / dx_k at the query points
     for b = 1:3
         for a = 1:3

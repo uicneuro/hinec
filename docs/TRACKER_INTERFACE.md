@@ -138,7 +138,7 @@ same for the fields a tracker is expected to honour.
 | `max_arc` | `termination.max_arc` | stop a half-track after this arc length in voxels (`max_steps = ceil(max_arc/step)` is the same limit as a count) |
 | `min_length` | `termination.min_arc` | discard a finished track whose chord length `sum(‖diff(track)‖)` is below this |
 | `wm_mask`, `gm_mask`, `csf_mask` | step 3b | `[X Y Z]` when ACT is on, `[]` when off. Trackers decide whether ACT is active from these, not from `act_enabled` |
-| `field` | `tractography.field` | which direction source to read: `dti` → `nim.evec`, `csd` → `nim.peaks`. With `tractography.planar` (`xy`, `xz`, `yz`; step 2) the principal eigenvector arrives without its component along the normal of that plane, at unit length: a tracker has nothing to do for it |
+| `field` | `tractography.field` | which direction source to read: `dti` → `nim.evec`, `csd` → `nim.peaks`. With `tractography.planar` (`xy`, `xz`, `yz`; step 2) the principal eigenvector arrives without its component along the normal of that plane, at unit length: a tracker that follows the axis has nothing to do for it; one that differentiates the axis across the plane leaves that derivative out (`options.planar`; `nim_tractography_mmf` does so in its connection, for the coast of `mmf.hold`) |
 
 ### Read these if the scheme applies
 

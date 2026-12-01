@@ -221,9 +221,20 @@ bundles (Théberge et al. 2021), 0 where two bundles cross at more than 30 degre
 `field: dti`). For a flat phantom, `planar: xy` removes the through-plane component of
 the principal eigenvector of every voxel before tracking and brings it back to unit
 length (`nim_field`). Then `e1` lies in the plane everywhere, so does its derivative
-along the tract (the curvature), and a tract keeps the height of its seed: while it
-reads the data, and in a coast as well, because the heading it carries and the
-turning held in the buffer have no through-plane part either. The in-plane
+along the tract (the curvature), and a tract keeps the height of its seed while it
+reads the data. A coast needs one thing more. The march (below) carries the held
+curvature with the transverse block `B_pq = e_p . d e1/d e_q`, and with `e_2` the
+normal and `e_3` in the plane its entry `B_32 = e_3 . d e1/d(normal)`, the change of the
+in-plane direction from slice to slice (voxel noise in a phantom), turns an in-plane
+curvature out of the plane: `Omega_12 = -(s - s_0) B_32 a_3 / u`. With a plane the
+tracker therefore leaves the derivative along the normal out of its connection. `B`
+then has no row or column across the plane, the marched curvature is
+`a_3 / (1 + (s - s_0) B_33)`, the planar march of the suite at the height of the tract,
+and the tract keeps the height of its seed in a coast as well. On curved fibres turned
+by 10 degrees per slice with an untrusted band across them (`tests/unit/TestPlanarField.m`)
+MMF-4s changed its height by up to a quarter of a voxel before this and by nothing
+after it, and in the FiberCup runs of 2026-12-01 without it 11 to 13 % of the half-tracks
+of MMF-4s still ended at the top or bottom of the tissue. The in-plane
 direction of each voxel, the eigenvalues, FA and the confidence are unchanged.
 `config/fibercup.yml` sets it: the phantom is three slices of tissue between two empty
 ones, the tensor axis tilts out of the plane by a median of 4 degrees (noise, at random

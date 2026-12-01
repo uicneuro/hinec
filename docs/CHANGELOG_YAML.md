@@ -12,6 +12,16 @@
   eigenvectors and the confidence of `mmf.hold` are left as they are. An axis along
   the normal takes the in-plane part of the second eigenvector. `field: csd` with a
   plane is rejected (`nim_field:planarField`).
+- `algorithm: mmf` reads the key as well: with a plane its connection has no derivative
+  along the normal. A step in the data does not need that (it takes the connection along
+  `e1`, which lies in the plane), but the coast of `mmf.hold` marches the held curvature
+  with the transverse block `B_pq = e_p . d e1/d e_q`, and the change of the in-plane
+  direction from slice to slice turned an in-plane curvature out of the plane: in the
+  first FiberCup runs in the plane (2026-12-01) 11 to 13 % of the half-tracks of MMF-4s
+  still ended at the top or bottom of the tissue. Without that derivative the march is
+  the planar one of the suite at the height of the tract, and a tract keeps the
+  coordinate of its seed along the normal in a coast too. `track_meta.mmf.planar`
+  records the plane.
 - For a flat phantom only, where the fibres lie in the plane and that component is
   noise. On FiberCup (three slices of tissue between two empty ones) the axis tilts out
   of the plane by a median of 4 degrees (rms 8), at random from voxel to voxel, and in
