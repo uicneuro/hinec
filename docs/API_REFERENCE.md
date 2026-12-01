@@ -596,6 +596,7 @@ Everything in the standard table applies, plus:
 | Config key | Option field | Default | Description |
 |---|---|---|---|
 | `field` | `field` | `'dti'` | `'dti'` (principal eigenvector) or `'csd'` (FOD peaks) |
+| `planar` | `planar` | `'none'` | `'xy'`, `'xz'` or `'yz'`: track in that plane of the voxel axes. Step 2 (`nim_field`) removes the component of the principal eigenvector along its normal, for every algorithm with `field: dti`; for a flat phantom (`config/fibercup.yml` sets `xy`) |
 | `interpolation.method` | `interp_method` | `'trilinear'` | `'trilinear'` ($C^0$), `'cubic'` (Keys convolution, $C^1$), `'spline'` ($C^2$) |
 | `interpolation.upsample` | `upsample` | 1 | Sample the field at $1/u$ voxel spacing before building interpolants |
 | `integrator.method` | `integration_order` | `'rk4'` → 4 | `euler`→1, `rk2`→2, `rk4`→4, `rkf45`→5 |
@@ -644,6 +645,7 @@ plus:
 | Config key | Option field | Default | Description |
 |---|---|---|---|
 | `field` | `field` | `'dti'` | `'dti'` only; `'csd'` is rejected (`mmf:field`) |
+| `planar` | `planar` | `'none'` | as for `hinec`: `'xy'`, `'xz'` or `'yz'` tracks in that plane (step 2, `nim_field`); the frame then never leaves it, in the data and in a coast |
 | `integrator.method` | `integrator` | `'rk4'` | `euler` / `rk2` / `rk4` → Lie group order 1 / 2 / 4 (Lie-Euler, exponential midpoint, CF4); `rkf45` is rejected (`mmf:integrator`) |
 | `mmf.mode` | `mmf_mode` | `'adaptive'` | `transport` / `reanchor` / `adaptive` — how the carried frame relates to the data frame along the tract |
 | `mmf.reanchor_tol` | `mmf_reanchor_tol` | 0.2 | Drift (radians) between the carried and the data's $\mathbf{e}_1$ at which the adaptive mode re-anchors |

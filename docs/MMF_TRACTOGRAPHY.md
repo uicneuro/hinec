@@ -217,6 +217,20 @@ is. It serves oracle tests: on FiberCup a map built from the published ground-tr
 bundles (Théberge et al. 2021), 0 where two bundles cross at more than 30 degrees and
 1 elsewhere, makes the zone exactly the crossings.
 
+**Tracking in a plane** (`tractography.planar`, 2026-12-01; step 2, every algorithm with
+`field: dti`). For a flat phantom, `planar: xy` removes the through-plane component of
+the principal eigenvector of every voxel before tracking and brings it back to unit
+length (`nim_field`). Then `e1` lies in the plane everywhere, so does its derivative
+along the tract (the curvature), and a tract keeps the height of its seed: while it
+reads the data, and in a coast as well, because the heading it carries and the
+turning held in the buffer have no through-plane part either. The in-plane
+direction of each voxel, the eigenvalues, FA and the confidence are unchanged.
+`config/fibercup.yml` sets it: the phantom is three slices of tissue between two empty
+ones, the tensor axis tilts out of the plane by a median of 4 degrees (noise, at random
+from voxel to voxel), and without the plane 46 to 58 % of the tracts of this tracker and
+38 % of those of `algorithm: hinec` left the tissue through its top or bottom before
+they reached an end region (runs of 2026-11-27/30). Not for brain data.
+
 **Leaving it.** In the `adaptive` and `reanchor` modes, a tract reaching a trusted
 node is always re-anchored on the data, whatever its heading. The exit test of
 `exit_tol`, which stopped a tract whose heading was more than `exit_tol` off the data

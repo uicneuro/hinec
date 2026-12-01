@@ -20,7 +20,7 @@ assumes.
 | step | function | what it does | tracker sees the result as |
 |---|---|---|---|
 | 1 | `nim_load_nim` | load the processed dataset from disk | `nim` (dataset fields) |
-| 2 | `nim_field` | build the direction field the config asks for (`field: csd` → FOD peaks; `dti` needs nothing) | `nim.peaks…` |
+| 2 | `nim_field` | build the direction field the config asks for (`field: csd` → FOD peaks; `dti` needs nothing, except with `planar: xy`, `xz` or `yz`, which takes the component along the normal of that plane out of the principal eigenvector) | `nim.peaks…`; with `planar`, `nim.evec(:,:,:,:,1)` in the plane |
 | 3 | *(in `runTractography`)* | decide **where** seeds may go: brain mask ∩ FA ≥ `seeding.fa_min`, or the ROI in `seeding.roi` | `options.seed_mask` |
 | 3b | *(in `runTractography`)* | copy the WM/GM/CSF masks over when `act: true` | `options.wm_mask`, `gm_mask`, `csf_mask` (or `[]`) |
 | **4** | **`nim_tractography_<algorithm>`** | **integrate streamlines** | — |
@@ -138,7 +138,7 @@ same for the fields a tracker is expected to honour.
 | `max_arc` | `termination.max_arc` | stop a half-track after this arc length in voxels (`max_steps = ceil(max_arc/step)` is the same limit as a count) |
 | `min_length` | `termination.min_arc` | discard a finished track whose chord length `sum(‖diff(track)‖)` is below this |
 | `wm_mask`, `gm_mask`, `csf_mask` | step 3b | `[X Y Z]` when ACT is on, `[]` when off. Trackers decide whether ACT is active from these, not from `act_enabled` |
-| `field` | `tractography.field` | which direction source to read: `dti` → `nim.evec`, `csd` → `nim.peaks` |
+| `field` | `tractography.field` | which direction source to read: `dti` → `nim.evec`, `csd` → `nim.peaks`. With `tractography.planar` (`xy`, `xz`, `yz`; step 2) the principal eigenvector arrives without its component along the normal of that plane, at unit length: a tracker has nothing to do for it |
 
 ### Read these if the scheme applies
 

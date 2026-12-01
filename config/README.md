@@ -239,6 +239,7 @@ cp config/hinec_csd.yml config/hinec_csd_myvariant.yml
 tractography:
   algorithm: hinec           # hinec | standard | mmf | stitching  (which tracker)
   field: csd                 # dti | csd                  (direction source)
+  planar: none               # none | xy | xz | yz        (field dti: track in that plane of the voxel axes; flat phantoms only)
   act: false                 # WM/GM/CSF-constrained tracking (hinec; needs tissue masks)
 
   # --- integrator: ONE scheme for every tracker ---

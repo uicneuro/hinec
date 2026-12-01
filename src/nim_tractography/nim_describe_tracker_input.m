@@ -190,7 +190,7 @@ function [groups, d] = nim_dictionary()
     d.thrsh_b0   = 'b-value below which a volume counts as b0';
     d.mask       = '[X Y Z] brain mask, 1 inside. Tracking stops on leaving it (mmf: with mmf_mask_stop, the default since 2026-11-27; without it the tract runs on straight)';
     d.DT         = '[X Y Z 6] diffusion tensor as [Dxx Dyy Dzz Dxy Dyz Dxz] (nim_reshape_d)';
-    d.evec       = '[X Y Z 3 3] eigenvectors: evec(x,y,z,:,k) is the k-th, k=1 principal. Sign is ARBITRARY (a line field)';
+    d.evec       = '[X Y Z 3 3] eigenvectors: evec(x,y,z,:,k) is the k-th, k=1 principal. Sign is ARBITRARY (a line field). With tractography.planar the principal one arrives without its component along the normal of the plane';
     d.eval       = '[X Y Z 3] eigenvalues, descending. [0 0 0] where the fit was skipped (mask edge)';
     d.FA         = '[X Y Z] fractional anisotropy in [0,1]; the termination criterion (mmf: with mmf_fa_stop, the default since 2026-12-01)';
     d.parcellation_mask      = '[X Y Z] region label per voxel (0 = none); used for ROI seeding / filtering';
@@ -229,6 +229,7 @@ function [groups, d] = options_dictionary()
     d = struct();
     d.algorithm  = {'tractography.algorithm', 'which tracker runTractography dispatches to'};
     d.field      = {'tractography.field', 'direction source: dti (nim.evec) | csd (nim.peaks)'};
+    d.planar     = {'tractography.planar', 'step 2: none | xy | xz | yz - the principal eigenvector has lost its component along the normal of that plane (a flat phantom); nothing for a tracker to do'};
     d.integrator        = {'tractography.integrator.method', 'stepping scheme name: euler | rk2 | rk4 | rkf45'};
     d.integration_order = {'tractography.integrator.method', 'same choice as a number: 1 | 2 | 4 | 5 (legacy selector, NOT an order claim)'};
     d.step_size    = {'tractography.integrator.step', 'step h in voxels (initial step for rkf45)'};
@@ -315,7 +316,7 @@ function [groups, d] = options_dictionary()
     groups(end+1) = struct('title', 'termination', 'fields', {{'termination_fa','termination_fa_mode','termination_fa_percentile','termination_fa_config','angle_thresh','min_length','max_arc','max_steps'}});
     groups(end+1) = struct('title', 'ACT', 'fields', {{'act_enabled','wm_mask','gm_mask','csf_mask'}});
     groups(end+1) = struct('title', 'field construction (consumed in step 2, not by the tracker)', 'fields', ...
-        {{'csd_lmax','csd_peaks_file','csd_max_peaks','csd_peak_thresh','csd_peak_min_sep','csd_n_iter'}});
+        {{'planar','csd_lmax','csd_peaks_file','csd_max_peaks','csd_peak_thresh','csd_peak_min_sep','csd_n_iter'}});
     groups(end+1) = struct('title', 'mmf', 'fields', {{'mmf_mode','mmf_reanchor_tol','mmf_gradient_delta','mmf_connection','mmf_max_turn','mmf_hold','mmf_hold_min','mmf_hold_k','mmf_hold_guard','mmf_coast_max','mmf_exit_tol','mmf_exit_delay','mmf_seed_trusted','mmf_seed_grace','mmf_mask_stop','mmf_fa_stop','mmf_confidence','mmf_peak_ratio','mmf_confidence_file'}});
     groups(end+1) = struct('title', 'stitching', 'fields', {{'stitching'}});
     groups(end+1) = struct('title', 'post-processing (steps 5-6, not read by the tracker)', 'fields', ...

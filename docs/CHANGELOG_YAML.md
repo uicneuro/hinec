@@ -1,5 +1,29 @@
 # YAML Configuration Changelog
 
+## 2026-12-01 - `planar`: tracking in a plane, on for FiberCup
+
+- New key `tractography.planar` (`none`, the default, `xy`, `xz` or `yz`; flat option
+  `planar`), applied in step 2 (`nim_field`) for every algorithm with `field: dti`:
+  the principal eigenvector of every voxel loses its component along the normal of
+  that plane of the voxel axes (the third axis, across the slices, for `xy`) and is
+  brought back to unit length. Every tracker reads `nim.evec(:,:,:,:,1)`, so a tract
+  keeps the coordinate of its seed along that axis. The in-plane direction of each
+  voxel is unchanged; the eigenvalues, FA, the masks, the seeds, the second and third
+  eigenvectors and the confidence of `mmf.hold` are left as they are. An axis along
+  the normal takes the in-plane part of the second eigenvector. `field: csd` with a
+  plane is rejected (`nim_field:planarField`).
+- For a flat phantom only, where the fibres lie in the plane and that component is
+  noise. On FiberCup (three slices of tissue between two empty ones) the axis tilts out
+  of the plane by a median of 4 degrees (rms 8), at random from voxel to voxel, and in
+  the runs of 2026-11-27/30 46 to 58 % of the `algorithm: mmf` tracts and 38 % of the
+  `algorithm: hinec` tracts left the tissue through its top or bottom before they
+  reached an end region (no connection). Seeds of the middle slice gave 12 to 19 %
+  valid tracts against 8 to 12 % for all seeds.
+- **Behaviour change for `config/fibercup.yml`**, which now sets `planar: xy`: every
+  FiberCup run through it tracks in the plane of the phantom, whatever the algorithm.
+  `--set planar=none` restores the three-dimensional tracking of the earlier runs.
+  No other shipped config sets it.
+
 ## 2026-12-01 - `mmf.fa_stop`: MMF tracts stop at the FA floor again
 
 - New key `tractography.mmf.fa_stop` (logical, default `true`; flat option

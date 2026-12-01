@@ -18,6 +18,7 @@ function options = nim_config_to_options(config)
     % --- identity -----------------------------------------------------------
     options.algorithm = t.algorithm;
     options.field     = t.field;
+    options.planar    = t.planar;      % step 2 (nim_field): none | xy | xz | yz
 
     % --- integrator ---------------------------------------------------------
     % integration_order is a METHOD selector in the trackers, despite the name.

@@ -25,6 +25,14 @@ preprocessing:
 tractography:
   algorithm: hinec
   field: dti
+  # The phantom is flat: three slices of tissue between two empty ones, the fibres in
+  # the plane of the slices. The tensor axis tilts out of that plane by a median of
+  # 4 degrees, which is noise, and until 2026-11-30 38 to 58% of the tracts left the
+  # tissue through its top or bottom before they reached an end region. Since
+  # 2026-12-01 every algorithm tracks in the plane (the through-plane component of
+  # the principal eigenvector is set to zero, nim_field). --set planar=none gives
+  # the three-dimensional tracking of the earlier runs.
+  planar: xy
   act: false
   integrator:
     method: rk4
