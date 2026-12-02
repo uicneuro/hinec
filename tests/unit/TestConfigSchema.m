@@ -187,7 +187,7 @@ classdef TestConfigSchema < matlab.unittest.TestCase
             % with --set, and a key with a finite range still rejects it.
             w = warning('off','all'); cw = onCleanup(@() warning(w));
             S = nim_config_schema();
-            for key = {'tractography.mmf.exit_tol', 'tractography.mmf.coast_max'}
+            for key = {'tractography.mmf.exit_tol', 'tractography.mmf.coast_max', 'tractography.mmf.agree_tol'}   % agree_tol: 2026-12-02
                 e = S(strcmp({S.path}, key{1}));
                 tc.verifyEqual(e.default, Inf, key{1});
                 tc.verifyEqual(e.range, [0 Inf], key{1});
@@ -197,6 +197,11 @@ classdef TestConfigSchema < matlab.unittest.TestCase
             cfg = load_config_yaml(p);
             tc.verifyEqual(cfg.tractography.mmf.exit_tol, Inf);
             tc.verifyEqual(cfg.tractography.mmf.coast_max, Inf);
+            tc.verifyEqual(cfg.tractography.mmf.agree_tol, Inf);
+            c3 = nim_config_apply_overrides(cfg, {'mmf.agree_tol=0.5'});
+            tc.verifyEqual(c3.tractography.mmf.agree_tol, 0.5);
+            o3 = nim_config_to_options(c3);
+            tc.verifyEqual(o3.mmf_agree_tol, 0.5);
             words = {'inf', 'Inf', '.inf'};
             for k = 1:numel(words)
                 fid = fopen(p,'w'); fprintf(fid, 'tractography:\n  mmf:\n    exit_tol: 0.5\n    coast_max: %s\n', words{k}); fclose(fid);

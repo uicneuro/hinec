@@ -277,6 +277,30 @@ node. A coast longer than `coast_max` voxels stops (`coast`), and so does a
 marched coast whose fan closes to a tenth of its cross-section, the density ten
 times the ring's (`focus`). `angle_max`, when it is active, applies to the coast's
 own rotation.
+
+**Re-anchoring only where the data agree (`mmf.agree_tol`, 2026-12-02; default `Inf` =
+off).** A trusted node need not carry the tract's own bundle. In the lower crossing of
+the FiberCup phantom, 14 of the 48 voxels of the exact crossing region have one CSD
+peak, so they are trusted with `mmf.confidence: csd_peaks`, and in 12 of them the
+tensor axis lies along bundles 5 to 7. A tract of bundle 2 that was re-anchored there
+turned by 62 to 64 degrees at that one node, although it arrived only 10 degrees off
+its bundle; these were 55 to 59 % of the turns onto bundles 5 to 7, and another 35 to
+37 % were tracts re-anchored in an arm of bundles 5 to 7 after a coast that had bent
+(runs of 2026-12-02, `hold_min` 0.1 and 0.2). With `agree_tol` (radians) a tract
+coming out of the zone is re-anchored only where the angle between its carried `e1`
+and the data's `e1` (modulo sign) is at most `agree_tol`. Where it is larger **the
+coast goes on**: the frame is not re-anchored, the data are not read, the node is
+reported as coasted (with a confidence at or above `hold_min`, which tells it from a
+node of the zone), it does not enter the buffer, its steps count towards `coast_max`,
+and the next trusted node is tested again. The angle is the one the retired
+`exit_tol` tested, but `exit_tol` stopped the tract there (`exit`); this stops
+nothing, and such a tract ends where a coast ends: at the mask, at the FA floor, at
+the focus of a marched fan, at `coast_max` or `max_arc`. `meta.mmf.coasted_on_fraction`
+is the share of the steps that coasted on in trusted data (they count in
+`coasted_fraction` too). Not measured on brain data: there a tract that never agrees
+again would coast on through white matter until one of those stops, so set
+`coast_max` with it. No effect with `hold: none` or `mode: transport`.
+
 **The mask and the FA floor are crossed like the zone** (leaving the volume still
 stops the tract, `outside`; with `mmf.mask_stop` and `mmf.fa_stop`, the defaults
 since 2026-11-27 and 2026-12-01, the half-track is then cut at the mask and at the

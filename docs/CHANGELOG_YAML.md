@@ -1,5 +1,28 @@
 # YAML Configuration Changelog
 
+## 2026-12-02 - `mmf.agree_tol`: after a coast, re-anchor only where the data agree with the heading
+
+- New key `tractography.mmf.agree_tol` (numeric, radians, default `Inf` = off; flat
+  option `mmf_agree_tol`; advanceFrame `'AgreeTol'`), read by `algorithm: mmf` with
+  `mmf.hold` `hold` or `march`: a tract coming out of the zone is re-anchored on the
+  data only where the angle between its carried `e1` and the data's `e1` (modulo
+  sign) is at most `agree_tol`. Where it is larger the coast goes on through the
+  trusted data: the frame is not re-anchored, the data are not read, the node is
+  reported as coasted, does not enter the buffer and counts towards `coast_max`, and
+  the next trusted node is tested again.
+- No behaviour change by default: with `Inf` a tract leaving the zone is always
+  re-anchored, as since 2026-11-23. The angle is the one the obsolete `mmf.exit_tol`
+  tested, but `exit_tol` stopped the tract (`exit`); `agree_tol` stops nothing.
+- Why: with `mmf.confidence: csd_peaks` on FiberCup (2026-12-02) most tracts of bundle
+  2 turned onto bundles 5 to 7 in the lower crossing because they were re-anchored on
+  a tensor axis that follows those bundles, at trusted one-peak voxels inside the
+  crossing (55 to 59 % of the turns) or in an arm of bundles 5 to 7 after a coast that
+  had bent (35 to 37 %).
+- `meta.mmf` gains `agree_tol` and `coasted_on_fraction` (the share of the steps that
+  coasted on at a trusted node; they count in `coasted_fraction` too). The log names
+  the tolerance and the share. Not measured on brain data; set `coast_max` with it
+  there.
+
 ## 2026-12-01 - `planar`: tracking in a plane, on for FiberCup
 
 - New key `tractography.planar` (`none`, the default, `xy`, `xz` or `yz`; flat option

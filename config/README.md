@@ -288,6 +288,8 @@ tractography:
     hold_min: 0.2            # linear shape CL below which the data are degenerate
     coast_max: 12            # voxels of arc; a longer coast stops the tract
                              # (default inf: no cap)
+    agree_tol: inf           # radians; after a coast, re-anchor only where the data's axis is within
+                             # this angle of the heading, and coast on elsewhere (default inf: always re-anchor)
     # exit_tol: 0.5          # obsolete since 2026-11-23: ignored, there is no exit
                              # test (a tract leaving the zone is always re-anchored)
     seed_trusted: true       # true: with hold or march, a seed in the zone is not tracked
