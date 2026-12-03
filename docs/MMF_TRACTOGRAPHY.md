@@ -324,6 +324,15 @@ the direction of the bundle by a median of 5.5 degrees with quartiles 12 degrees
 and the mean heading by 6.3 degrees with quartiles 4.4 degrees apart; from the bottom
 right (61) by 8.1 and 1.6 degrees. So the mean narrows the scatter and removes a bend
 of the last few nodes, and it does not remove an offset that the whole buffer shares.
+Tested on the FiberCup phantom on 2026-12-03 (`config/fibercup_mmf4s.yml`, 49 seeds
+per voxel, 39 383 tracts): neither `mean` nor `carried` improves the accuracy. NC, IC,
+VC and the overall score are 81.6%, 2.6%, 15.8% and 1.17 with `last`, 83.5%, 1.6%,
+14.9% and 1.19 with `mean`, and 82.5%, 2.0%, 15.5% and 1.18 with `carried`. With `mean`
+the two bundles that turn by half a circle lose 596 of their 4 149 valid tracts to the
+lag (80 to 92% of the half-tracks that fail there end on the outer side of the bend),
+and the five other bundles gain 248 (at the lower crossing 56.6% of the half-tracks of
+bundles 5 to 7 pass straight, against 49.2%). `carried` has neither that loss nor that
+gain. The FiberCup setting keeps `last`.
 No effect with `hold: none`. Not tested on brain data.
 
 **The mask and the FA floor are crossed like the zone** (leaving the volume still

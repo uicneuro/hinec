@@ -22,6 +22,13 @@
   instead of the heading of one node, which carries the noise of that node and the
   bend of the tensor axis just before a crossing, is the remedy that was chosen for a
   test.
+- Result of that test (FiberCup, 2026-12-03 evening, `config/fibercup_mmf4s.yml`, 49
+  seeds per voxel, 39 383 tracts): no gain. NC, IC, VC and the overall score are
+  81.6%, 2.6%, 15.8% and 1.17 with `last`, 83.5%, 1.6%, 14.9% and 1.19 with `mean`,
+  and 82.5%, 2.0%, 15.5% and 1.18 with `carried`. The mean lags on the two bundles
+  that turn by half a circle (596 valid tracts lost) and gains at the crossings (248
+  gained in the five other bundles); `carried` has neither. The FiberCup setting keeps
+  `last`, and the option stays for experiments.
 - `meta.mmf` gains `hold_heading`, and the log names it when it is not `last`. Not
   tested on brain data.
 
