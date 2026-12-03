@@ -1,5 +1,19 @@
 # YAML Configuration Changelog
 
+## 2026-12-03 - ISMRM2015 with the FiberCup setting of MMF-4s (no key, no default changed)
+
+- The three settings of `config/fibercup_mmf4s.yml` (`mmf.confidence: csd_peaks` with
+  `mmf.peak_ratio` 0.5, `mmf.hold_k` 18, `mmf.agree_tol` 0.6) were run on ISMRM2015
+  with `config/mmf_dti_march.yml` and `mmf.hold_min` 0.2, beside the schema defaults,
+  MMF-4a and RK4 (HINEC 5a5a535). F1 as run: 0.485 with the three settings, 0.472 with
+  the schema defaults, 0.482 for MMF-4a and 0.417 for RK4; on the 38 398 seeds that
+  both confidences trust 0.471, 0.472, 0.465 and 0.408. The three settings track
+  60 165 of the 74 856 seeds and the schema defaults 41 942.
+- First ISMRM2015 runs with `mmf.fa_stop` (default true since 2026-12-01): MMF-4a and
+  MMF-4s with the schema defaults score what the tracts of 2026-12-01 scored after a
+  cut at the FA floor (F1 0.482 and 0.472; 0.266 and 0.308 without the stop).
+- Table and reading: docs/MMF_TRACTOGRAPHY.md, "The same three settings on ISMRM2015".
+
 ## 2026-12-03 - `mmf.hold_heading`: a coast can start from the mean heading of the buffer
 
 - New key `tractography.mmf.hold_heading` (`last`, the default, `mean` or `carried`;
@@ -29,8 +43,11 @@
   that turn by half a circle (596 valid tracts lost) and gains at the crossings (248
   gained in the five other bundles); `carried` has neither. The FiberCup setting keeps
   `last`, and the option stays for experiments.
-- `meta.mmf` gains `hold_heading`, and the log names it when it is not `last`. Not
-  tested on brain data.
+- `meta.mmf` gains `hold_heading`, and the log names it when it is not `last`.
+- On ISMRM2015 (2026-12-03, the FiberCup setting of MMF-4s, 60 165 seeds tracked)
+  `mean` has 635 more valid tracts than `last` (30 639 against 30 004, 6 standard
+  errors over blocks of seeds) and F1 0.489 against 0.485: a small gain there, a loss
+  on the phantom. The default stays `last`.
 
 ## 2026-12-03 - `config/fibercup_mmf4s.yml`: the FiberCup setting of MMF-4s
 
@@ -70,8 +87,9 @@
   had bent (35 to 37 %).
 - `meta.mmf` gains `agree_tol` and `coasted_on_fraction` (the share of the steps that
   coasted on at a trusted node; they count in `coasted_fraction` too). The log names
-  the tolerance and the share. Not measured on brain data; set `coast_max` with it
-  there.
+  the tolerance and the share. Run once on brain data (ISMRM2015, 2026-12-03, 0.6 rad
+  with 18 nodes and the CSD peaks: 2.0% of the steps coasted on, scores as with the
+  schema defaults on the same seeds); consider `coast_max` with it there.
 
 ## 2026-12-01 - `planar`: tracking in a plane, on for FiberCup
 

@@ -297,9 +297,12 @@ and the next trusted node is tested again. The angle is the one the retired
 nothing, and such a tract ends where a coast ends: at the mask, at the FA floor, at
 the focus of a marched fan, at `coast_max` or `max_arc`. `meta.mmf.coasted_on_fraction`
 is the share of the steps that coasted on in trusted data (they count in
-`coasted_fraction` too). Not measured on brain data: there a tract that never agrees
-again would coast on through white matter until one of those stops, so set
-`coast_max` with it. No effect with `hold: none` or `mode: transport`.
+`coasted_fraction` too). Run once on brain data (ISMRM2015, 2026-12-03: 0.6 rad with
+18 nodes and the CSD peaks, no `coast_max`): 2.0% of the steps coasted on in trusted
+data, 7.0% were coasted in all, and the scores were those of the schema defaults on
+the same seeds ("The FiberCup setting" below). A tract that never agrees again still
+coasts on through white matter until one of those stops, so consider `coast_max` with
+it. No effect with `hold: none` or `mode: transport`.
 
 **The heading a coast starts from (`mmf.hold_heading`, 2026-12-03; default `last`).**
 A coast keeps the frame it has at its first node: the heading of the last trusted
@@ -333,7 +336,13 @@ lag (80 to 92% of the half-tracks that fail there end on the outer side of the b
 and the five other bundles gain 248 (at the lower crossing 56.6% of the half-tracks of
 bundles 5 to 7 pass straight, against 49.2%). `carried` has neither that loss nor that
 gain. The FiberCup setting keeps `last`.
-No effect with `hold: none`. Not tested on brain data.
+On ISMRM2015 the sign is the other one (2026-12-03, the FiberCup setting, one seed per
+voxel, 60 165 seeds tracked): `mean` has 30 639 valid tracts against 30 004 with
+`last`, a net of 635 (6 standard errors over blocks of seeds), with OL 0.513 against
+0.506, OR 0.429 against 0.420 and F1 0.489 against 0.485 (F1 rises in 16 bundles and
+falls in 7; the mean rise is 1.4 standard errors over the 26 bundles). A small gain
+there and a loss on the phantom: the default stays `last`.
+No effect with `hold: none`.
 
 **The mask and the FA floor are crossed like the zone** (leaving the volume still
 stops the tract, `outside`; with `mmf.mask_stop` and `mmf.fa_stop`, the defaults
@@ -602,9 +611,9 @@ peaks (`mmf.confidence: csd_peaks`, `mmf.peak_ratio` 0.5), the floor `mmf.hold_m
 run tracks in the plane of the phantom (`planar: xy`), stops at the mask and at the FA
 floor (`termination.fa_min` 0.03), removes no short tract and seeds 49 points per
 voxel (100 499 seeds). These are settings of this phantom: the schema defaults
-(`hold_k` 3, `agree_tol` `Inf`, `confidence` `cl`) are unchanged, and none of the
-three is tested on brain data. `hold_min` 0.2 is the one floor kept since 2026-12-03;
-0.1 was run beside it until then.
+(`hold_k` 3, `agree_tol` `Inf`, `confidence` `cl`) are unchanged. The three were run
+once on brain data, on ISMRM2015 (2026-12-03, at the end of this section). `hold_min`
+0.2 is the one floor kept since 2026-12-03; 0.1 was run beside it until then.
 
 The rows below are scores of `scripts/fibercup_score.py` (the connectivity protocol of
 Côté et al. 2013 as in Table I of Aydogan and Shi 2021: end points only, tolerance 0,
@@ -642,6 +651,34 @@ Tractometer's original mask, so these rows compare with each other and not digit
 digit with the published Table I (NC / IC / VC / overall: SD_STREAM 80.4 / 1.0 / 18.6
 / 1.14, iFOD1 73.4 / 7.7 / 19.0 / 1.10, iFOD2 77.8 / 7.5 / 14.7 / 1.16, PTT 65.6 / 4.9
 / 29.4 / 0.96).
+
+**The same three settings on ISMRM2015 (2026-12-03).** `config/mmf_dti_march.yml` with
+`termination.fa_min` 0.08, `min_arc` 15, `max_arc` 400 and one seed in each of the
+74 856 voxels with FA above 0.1, scored by `bin/run_ismrm_scoring.sh` (Renauld 2023;
+OL, OR and F1 are means over the 26 bundles). The CSD behind the confidence is the
+schema default for this data (`lmax` 4; its 32 directions cannot carry the `lmax` 8 of
+the phantom), 18 nodes are 3.6 voxels of path at the step of 0.2 voxel, and there is
+no `coast_max`. MMF-4s tracks only the seeds in trusted data, so every run is also
+scored on the 38 398 seeds that both confidences trust.
+
+| run | seeds tracked | tracts | VB | valid tracts | OL | OR | F1 | F1 on the seeds both trust |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|
+| RK4 (`algorithm: hinec`) | 74 856 | 58 423 | 22 | 32 696 | 0.378 | 0.236 | 0.417 | 0.408 |
+| MMF-4a (`mmf.hold: none`) | 74 856 | 58 172 | 23 | 31 101 | 0.501 | 0.415 | 0.482 | 0.465 |
+| MMF-4s, schema defaults (`cl`, 3 nodes, no rule) | 41 942 | 35 927 | 23 | 21 041 | 0.453 | 0.320 | 0.472 | 0.472 |
+| MMF-4s, the three settings (`csd_peaks`, 18 nodes, 0.6 rad) | 60 165 | 54 065 | 23 | 30 004 | 0.506 | 0.420 | 0.485 | 0.471 |
+| the same with `mmf.hold_heading: mean` | 60 165 | 54 253 | 23 | 30 639 | 0.513 | 0.429 | 0.489 | 0.474 |
+
+On the same seeds the three settings are as accurate as the schema defaults (21 082
+valid tracts against 21 005, F1 0.471 against 0.472); what they change on this data is
+the number of seeds in trusted data, because the CSD peaks call 24.7% of the tissue
+voxels untrusted and CL 37.9%. The hold adds little over MMF-4a here (F1 +0.004 to
++0.007 on the same seeds): 7.0% of the steps are coasted with the CSD peaks and 17.0%
+with CL, against 45% on the phantom. Every MMF run is above RK4 in F1 by 0.06 to 0.07
+on the same seeds, with more overlap, more overreach and 3 to 5% fewer valid tracts.
+These are the first ISMRM2015 runs with `mmf.fa_stop`: the runs of MMF-4a and of
+MMF-4s with the schema defaults have the tract counts and the scores of the tracts of
+2026-12-01 cut at the FA floor after tracking (F1 0.266 and 0.308 before the cut).
 
 ## Files
 
