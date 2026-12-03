@@ -10,6 +10,10 @@
 #
 # ./bin/run_hinec.sh data/fibercup/hinec_pipeline/fibercup \
 #   fibercup.mat config/fibercup.yml
+#
+# The scored MMF-4s run of this phantom is config/fibercup_mmf4s.yml
+# (run_tractography.sh on the nim built here); RK4 and MMF-4a, the baselines of the
+# comparison, run from this file with the --set lines given in the header of that config.
 
 preprocessing:
   run_denoising: false

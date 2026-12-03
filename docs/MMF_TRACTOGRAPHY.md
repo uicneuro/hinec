@@ -277,6 +277,30 @@ node. A coast longer than `coast_max` voxels stops (`coast`), and so does a
 marched coast whose fan closes to a tenth of its cross-section, the density ten
 times the ring's (`focus`). `angle_max`, when it is active, applies to the coast's
 own rotation.
+
+**Re-anchoring only where the data agree (`mmf.agree_tol`, 2026-12-02; default `Inf` =
+off).** A trusted node need not carry the tract's own bundle. In the lower crossing of
+the FiberCup phantom, 14 of the 48 voxels of the exact crossing region have one CSD
+peak, so they are trusted with `mmf.confidence: csd_peaks`, and in 12 of them the
+tensor axis lies along bundles 5 to 7. A tract of bundle 2 that was re-anchored there
+turned by 62 to 64 degrees at that one node, although it arrived only 10 degrees off
+its bundle; these were 55 to 59 % of the turns onto bundles 5 to 7, and another 35 to
+37 % were tracts re-anchored in an arm of bundles 5 to 7 after a coast that had bent
+(runs of 2026-12-02, `hold_min` 0.1 and 0.2). With `agree_tol` (radians) a tract
+coming out of the zone is re-anchored only where the angle between its carried `e1`
+and the data's `e1` (modulo sign) is at most `agree_tol`. Where it is larger **the
+coast goes on**: the frame is not re-anchored, the data are not read, the node is
+reported as coasted (with a confidence at or above `hold_min`, which tells it from a
+node of the zone), it does not enter the buffer, its steps count towards `coast_max`,
+and the next trusted node is tested again. The angle is the one the retired
+`exit_tol` tested, but `exit_tol` stopped the tract there (`exit`); this stops
+nothing, and such a tract ends where a coast ends: at the mask, at the FA floor, at
+the focus of a marched fan, at `coast_max` or `max_arc`. `meta.mmf.coasted_on_fraction`
+is the share of the steps that coasted on in trusted data (they count in
+`coasted_fraction` too). Not measured on brain data: there a tract that never agrees
+again would coast on through white matter until one of those stops, so set
+`coast_max` with it. No effect with `hold: none` or `mode: transport`.
+
 **The mask and the FA floor are crossed like the zone** (leaving the volume still
 stops the tract, `outside`; with `mmf.mask_stop` and `mmf.fa_stop`, the defaults
 since 2026-11-27 and 2026-12-01, the half-track is then cut at the mask and at the
@@ -533,6 +557,58 @@ CL over the tissue is 0.2, so the default floor marks 51% of the tissue voxels a
 tracker warns. A floor that coasts half of the arc is not detecting crossings: lower
 it there.
 
+### The FiberCup setting (`config/fibercup_mmf4s.yml`, 2026-12-03)
+
+On the FiberCup phantom (three slices of tissue, 3 mm, 64 directions at b 1500) MMF-4s
+runs with the settings that the tests of 2026-11-27 to 2026-12-03 selected, kept
+together in `config/fibercup_mmf4s.yml`: the hold confidence from the number of CSD
+peaks (`mmf.confidence: csd_peaks`, `mmf.peak_ratio` 0.5), the floor `mmf.hold_min`
+0.2, a buffer of 18 trusted nodes (`mmf.hold_k` 18, 3 voxels of path at the step of
+1/6 voxel) and the re-anchor rule at 0.6 rad (`mmf.agree_tol` 0.6, 34 degrees). The
+run tracks in the plane of the phantom (`planar: xy`), stops at the mask and at the FA
+floor (`termination.fa_min` 0.03), removes no short tract and seeds 49 points per
+voxel (100 499 seeds). These are settings of this phantom: the schema defaults
+(`hold_k` 3, `agree_tol` `Inf`, `confidence` `cl`) are unchanged, and none of the
+three is tested on brain data. `hold_min` 0.2 is the one floor kept since 2026-12-03;
+0.1 was run beside it until then.
+
+The rows below are scores of `scripts/fibercup_score.py` (the connectivity protocol of
+Côté et al. 2013 as in Table I of Aydogan and Shi 2021: end points only, tolerance 0,
+no length filter) for the runs of 2026-12-02 (RK4, MMF-4a) and 2026-12-03 (MMF-4s).
+NC, IC and VC are the shares of the tracts with no connection, an invalid and a valid
+connection, VB the bundles found (of 7), IB the invalid bundles, and overall =
+sqrt(IC^2 + NC^2 + (1 - VC)^2) with the three rates in [0, 1], 0 being perfect.
+MMF-4s tracks only the seeds in trusted data (`mmf.seed_trusted`), 39 383 of the
+100 499, so the two baselines are also scored on those seeds. RK4 has no stop at the
+mask; its tracts are cut at the mask before they are scored.
+
+| run | tracts | VB | IB | NC % | IC % | VC % | overall | VC/(VC+IC) % |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|
+| MMF-4s, `fibercup_mmf4s` | 39 383 | 7 | 19 | 81.6 | 2.6 | 15.8 | 1.17 | 86.0 |
+| RK4, on the seeds of MMF-4s | 39 383 | 6 | 16 | 62.1 | 20.0 | 17.9 | 1.05 | 47.1 |
+| MMF-4a (`mmf.hold: none`), on the seeds of MMF-4s | 39 382 | 6 | 25 | 65.0 | 17.8 | 17.2 | 1.07 | 49.2 |
+| RK4, all its seeds | 99 396 | 6 | 17 | 68.3 | 19.4 | 12.3 | 1.13 | 38.9 |
+| MMF-4a, all its seeds | 99 391 | 6 | 29 | 69.0 | 19.3 | 11.7 | 1.14 | 37.8 |
+
+MMF-4s is the only one of the three that finds all 7 bundles: bundle 2, which crosses
+bundles 5 to 7 in the lower X, has 290 valid tracts against none for RK4 and for
+MMF-4a. It makes 1 010 invalid connections where they make 7 889 and 6 991 from the
+same seeds, so 86% of its connections are valid against 47 and 49%. It leaves more
+tracts without a connection, and that puts its overall score behind: seed by seed,
+where RK4 makes an invalid connection MMF-4s makes a valid one from 9.2% of the seeds,
+an invalid one from 5.1% and none from 85.7%, and the overall score counts a tract
+without a connection more than a wrong connection whenever NC is above IC. Those
+tracts end during a coast, mostly at the side wall of the tissue near a crossing.
+With the rule at 1.0 rad the same run has VC 17.1%, IC 4.9% and overall 1.14, and
+without the rule VC 17.5%, IC 9.0% and overall 1.11: the rule exchanges invalid
+connections for no connection.
+
+The scoring regions are a re-creation (`scripts/fibercup_prepare.py`), not the
+Tractometer's original mask, so these rows compare with each other and not digit for
+digit with the published Table I (NC / IC / VC / overall: SD_STREAM 80.4 / 1.0 / 18.6
+/ 1.14, iFOD1 73.4 / 7.7 / 19.0 / 1.10, iFOD2 77.8 / 7.5 / 14.7 / 1.16, PTT 65.6 / 4.9
+/ 29.4 / 0.96).
+
 ## Files
 
 - `src/nim_tractography/nim_tractography_mmf.m` — the tracker (seeds, field,
@@ -540,4 +616,7 @@ it there.
 - `src/nim_tractography/advanceFrame.m` — the scheme
 - `config/mmf_dti_march.yml` — tracker config: `algorithm: mmf`, CF4, spline kernel,
   MMF-4s
+- `config/fibercup_mmf4s.yml` — the scored config of the FiberCup phantom: MMF-4s with
+  the CSD-peak confidence, `hold_min` 0.2, a buffer of 18 nodes and the re-anchor rule at
+  0.6 rad
 - `tests/unit/TestMmfTracker.m`

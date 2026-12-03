@@ -655,6 +655,7 @@ plus:
 | `mmf.hold_k` | `mmf_hold_k` | 3 | Trusted nodes the coast starts from |
 | `mmf.hold_guard` | `mmf_hold_guard` | 0.5 | Erosion radius of the confidence, voxels |
 | `mmf.coast_max` | `mmf_coast_max` | Inf | Longest coast, voxels of arc (Inf: no cap) |
+| `mmf.agree_tol` | `mmf_agree_tol` | Inf | With the scheme on, radians: a tract coming out of the zone is re-anchored only where the data's axis is within this angle of its heading, and coasts on through the trusted data elsewhere (Inf: always re-anchored; 2026-12-02) |
 | `mmf.exit_tol` | `mmf_exit_tol` | Inf | Obsolete since 2026-11-23: accepted and ignored, whatever the value (a warning when finite); there is no exit test |
 | `mmf.exit_delay` | `mmf_exit_delay` | 0 | Obsolete since 2026-11-23: accepted and ignored, whatever the value (a warning when not 0); the coast ends at the first trusted node |
 | `mmf.seed_trusted` | `mmf_seed_trusted` | true | With the scheme on, `true` = a seed in the zone (confidence below `hold_min`) is not tracked (`seeds_skipped`: `zone`); `false` was the default on 2026-11-25 only |

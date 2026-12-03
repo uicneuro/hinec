@@ -119,7 +119,18 @@ function [tracks, meta] = nim_tractography_mmf(nim, options)
 % the key is accepted and ignored, with the warning mmf:obsoleteExitTol when it
 % is finite); a coast longer than mmf.coast_max stops, 'coast' (Inf by default,
 % no cap); a
-% marched coast that reaches the focus of its fan stops, 'focus'). The confidence
+% marched coast that reaches the focus of its fan stops, 'focus'). With
+% mmf.agree_tol (2026-12-02; default Inf = off) a tract coming out of the zone is
+% re-anchored only where the data's axis is within that angle of its heading
+% (advanceFrame 'AgreeTol'): where it is not, the coast goes on through the
+% trusted data, unread, until a trusted node where they agree. The tensor axis
+% of a trusted place can follow the other bundle: in the lower crossing of the
+% FiberCup phantom 14 of the 48 voxels of the exact crossing region have one CSD
+% peak, so are trusted with mmf.confidence csd_peaks, and in 12 of them the
+% axis lies along bundles 5 to 7; a tract of bundle 2 re-anchored there turned
+% by 62 to 64 degrees at that one node, and another third of the turns were
+% re-anchorings in an arm of bundles 5 to 7 after a coast that had bent
+% (2026-12-02). Unlike the retired exit test this stops nothing. The confidence
 % is the linear shape CL = (lambda_1 - lambda_2)/lambda_1 of the voxel tensors,
 % interpolated linearly and eroded by mmf.hold_guard voxels, see confidence_at.
 % With mmf.confidence csd_peaks (2026-11-27) it is instead 1 in a voxel with one
@@ -206,6 +217,10 @@ function [tracks, meta] = nim_tractography_mmf(nim, options)
 %   mmf_hold_min, mmf_hold_k, mmf_hold_guard,
 %   mmf_coast_max      the confidence floor, the buffer, the erosion radius and the
 %                      longest coast (default Inf: no cap)
+%   mmf_agree_tol      with mmf_hold, radians (default Inf = no test): a tract
+%                      coming out of the zone is re-anchored only where the
+%                      data's axis is within this angle of its heading, and
+%                      coasts on through the trusted data elsewhere (2026-12-02)
 %   mmf_exit_tol,      obsolete since 2026-11-23, accepted and ignored (a warning
 %   mmf_exit_delay     when finite, resp. nonzero): there is no exit test and no
 %                      coast beyond the zone
@@ -249,7 +264,10 @@ function [tracks, meta] = nim_tractography_mmf(nim, options)
 %           outside_domain no longer occur since 2026-11-16, see TERMINATION);
 %           mmf: the scheme settings, zone_fraction (the share of the tissue voxels
 %           below mmf.hold_min, before the erosion), reanchored_fraction and
-%           coasted_fraction of the steps, seeds_alive, and seeds_skipped
+%           coasted_fraction of the steps, coasted_on_fraction (the share of
+%           the steps that end at a trusted node where the coast went on
+%           because the data disagreed with the heading, mmf.agree_tol; they
+%           count in coasted_fraction too), seeds_alive, and seeds_skipped
 %           (reason/count of the seeds outside
 %           the volume or the mask, below the FA floor or without a direction,
 %           and with mmf.hold and mmf.seed_trusted of those in the zone, 'zone');
@@ -321,6 +339,10 @@ if use_hold && (hold_k < 1 || hold_k ~= round(hold_k))
 end
 hold_guard = o('mmf_hold_guard', 0.5);
 coast_max  = o('mmf_coast_max', Inf);                      % Inf: no cap of the coast
+agree_tol  = o('mmf_agree_tol', Inf);                      % Inf: a tract leaving the zone is always re-anchored (tractography.mmf.agree_tol, 2026-12-02)
+if ~(isnumeric(agree_tol) && isscalar(agree_tol) && isreal(agree_tol) && agree_tol >= 0)
+    error('mmf:hold', 'nim_tractography_mmf: tractography.mmf.agree_tol must be a number >= 0 (radians; Inf = no test).');
+end
 % exit_delay = o('mmf_exit_delay', 0);                     % obsolete 2026-11-23: no coast beyond the zone, whatever the value
 if use_hold && o('mmf_exit_delay', 0) ~= 0
     warning('mmf:obsoleteExitDelay', ['nim_tractography_mmf: tractography.mmf.exit_delay (%g) is obsolete since 2026-11-23 ' ...
@@ -501,12 +523,16 @@ names = [reason_names(), {'zone'}];             % why a seed is skipped: e1_at's
 hold_args = {};
 if use_hold
     hold_args = {'Confidence', @(X) confidence_at(X, fld), 'HoldMin', hold_min, 'HoldK', hold_k, 'HoldCurvature', hold_mode, ...
-                 'CoastMax', round(coast_max / h), 'SeedGrace', seed_grace};   % 'ExitTol', exit_tol, 'ExitDelay', round(exit_delay / h): obsolete 2026-11-23
+                 'CoastMax', round(coast_max / h), 'SeedGrace', seed_grace, 'AgreeTol', agree_tol};   % 'ExitTol', exit_tol, 'ExitDelay', round(exit_delay / h): obsolete 2026-11-23
     fprintf('MMF: %s through degenerate data, %s below %.3g (%.1f%% of the tissue voxels) eroded by %.3g voxel, from %d trusted nodes, %s, %s\n', ...
         ifelse(strcmp(hold_mode, 'hold'), 'MMF-4h holds the connection', 'MMF-4s marches the connection'), ...
         ifelse(strcmp(confidence, 'csd_peaks'), sprintf('confidence csd_peaks (1 for one CSD peak, peak_ratio %g)', peak_ratio), ifelse(strcmp(confidence, 'map'), sprintf('confidence map %s', confidence_file), 'CL')), hold_min, 100 * zone_fraction, hold_guard, hold_k, ...
         ifelse(isfinite(coast_max), sprintf('at most %.3g voxels of arc', coast_max), 'no cap of the coast'), ...
         ifelse(seed_grace > 0, sprintf('no exit test, the data read for %.3g voxel from every seed (seed_grace)', seed_grace), 'no exit test'));
+    if isfinite(agree_tol)
+        fprintf('MMF: agree_tol %.3g rad (%.1f deg): after a coast the tract is re-anchored only where the data''s axis is within that angle of its heading, and coasts on elsewhere\n', ...
+            agree_tol, rad2deg(agree_tol));
+    end
         % ifelse(isfinite(exit_tol), sprintf('exit test %.3g rad', exit_tol), 'no exit test'));   % obsolete 2026-11-23
 end
 
@@ -551,7 +577,7 @@ live  = find(alive_seed);
 half  = cell(n_seeds, 2);                       % forward, backward halves (seed first)
 term  = cell(n_seeds, 2);                       % termination reason per half
 trace_fwd = cell(n_seeds, 1); trace_bwd = cell(n_seeds, 1);
-n_re = 0; n_st = 0; n_co = 0;                   % re-anchored steps / steps / coasted steps
+n_re = 0; n_st = 0; n_co = 0; n_on = 0;         % re-anchored steps / steps / coasted steps / steps coasted on at a trusted node (mmf.agree_tol)
 chunk = 4000;
 progress = nim_tracking_progress('MMF', numel(live));
 t0 = tic;
@@ -595,6 +621,9 @@ for c0 = 1:chunk:numel(live)
             re = info.reanchored{q}(2:size(P, 1));
             n_re = n_re + nnz(re); n_st = n_st + numel(re);
             n_co = n_co + nnz(info.coasted{q}(2:size(P, 1)));
+            if use_hold && isfinite(agree_tol)   % coasted with a trusted confidence: the data disagreed with the heading
+                n_on = n_on + nnz(info.coasted{q}(2:size(P, 1)) & info.confidence{q}(2:size(P, 1)) >= hold_min);
+            end
             if do_trace(k)
                 rec = trace_record(P, fr{q}, info, q, h, term{k, dirn}, dirnames{dirn}, fld);
                 if dirn == 1, trace_fwd{k} = rec; else, trace_bwd{k} = rec; end
@@ -628,7 +657,7 @@ meta.n_seeds     = n_seeds;
 meta.mmf = struct('order', order, 'mode', mode, 'reanchor_tol', rtol, 'twist', 'zero', 'planar', plane, ...
                   'max_turn_rad', ifelse(angle_off, Inf, maxTurn), 'gradient_delta', delta, 'connection', conn, 'kernel', kernel, ...
                   'hold', hold_mode, 'hold_min', hold_min, 'hold_k', hold_k, 'hold_guard', hold_guard, 'zone_fraction', zone_fraction, ...
-                  'coast_max', coast_max, 'seed_trusted', seed_trusted, 'seed_grace', ifelse(use_hold, seed_grace, 0), 'mask_stop', mask_stop, 'fa_stop', fa_stop, 'confidence', ifelse(use_hold, confidence, 'none'), 'peak_ratio', peak_ratio, 'confidence_file', ifelse(use_hold && strcmp(confidence, 'map'), confidence_file, ''), ...
+                  'coast_max', coast_max, 'agree_tol', ifelse(use_hold, agree_tol, Inf), 'coasted_on_fraction', n_on / max(n_st, 1), 'seed_trusted', seed_trusted, 'seed_grace', ifelse(use_hold, seed_grace, 0), 'mask_stop', mask_stop, 'fa_stop', fa_stop, 'confidence', ifelse(use_hold, confidence, 'none'), 'peak_ratio', peak_ratio, 'confidence_file', ifelse(use_hold && strcmp(confidence, 'map'), confidence_file, ''), ...
                   'reanchored_fraction', n_re / max(n_st, 1), 'coasted_fraction', n_co / max(n_st, 1), 'seeds_alive', nnz(alive_seed), ...
                   'seeds_skipped', struct('reason', {reshape(names(has), [], 1)}, 'count', {skipped_cnt(has)}));
 tt = term(alive_seed, :); tt = tt(:); tt = tt(~cellfun(@isempty, tt));
@@ -652,8 +681,9 @@ if any(do_trace)
                         'forward',    trace_fwd(ti)', ...
                         'backward',   trace_bwd(ti)');
 end
-fprintf('MMF: %d of %d seeds gave a track >= %.3g voxels; %.1f%% of the steps re-anchored, %.1f%% coasted\n', ...
-    numel(tracks), n_seeds, min_length, 100 * meta.mmf.reanchored_fraction, 100 * meta.mmf.coasted_fraction);
+fprintf('MMF: %d of %d seeds gave a track >= %.3g voxels; %.1f%% of the steps re-anchored, %.1f%% coasted%s\n', ...
+    numel(tracks), n_seeds, min_length, 100 * meta.mmf.reanchored_fraction, 100 * meta.mmf.coasted_fraction, ...
+    ifelse(use_hold && isfinite(agree_tol), sprintf(' (%.1f%% of the steps coasted on in trusted data, agree_tol)', 100 * meta.mmf.coasted_on_fraction), ''));
 
 end
 

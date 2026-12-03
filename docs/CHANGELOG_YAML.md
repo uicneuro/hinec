@@ -1,5 +1,46 @@
 # YAML Configuration Changelog
 
+## 2026-12-03 - `config/fibercup_mmf4s.yml`: the FiberCup setting of MMF-4s
+
+- New config `config/fibercup_mmf4s.yml`, the scored config of the FiberCup phantom for
+  `run_tractography.sh`: `algorithm: mmf` with `mmf.confidence: csd_peaks`,
+  `mmf.peak_ratio` 0.5, `mmf.hold_min` 0.2, `mmf.hold_k` 18 and `mmf.agree_tol` 0.6, in
+  the plane (`planar: xy`), with the protocol of the comparison (`seeding.density` 49,
+  `termination.fa_min` 0.03, `min_arc` 0, `angle_max` 0). It gives the same flat options
+  as `config/fibercup.yml` with the twelve `--set` values of the run it records
+  (`k18_ag06_h0_2` of 2026-12-03), so that run needs no `--set` any more:
+  `./bin/run_tractography.sh fibercup_mmf4s --source data/fibercup/hinec_pipeline/fibercup.mat`.
+- No schema change and no change of a default: `mmf.hold_k` 3, `mmf.agree_tol` `Inf`
+  and `mmf.confidence` `cl` stay, and `config/fibercup.yml` keeps its tractography block
+  (RK4 and MMF-4a, the baselines of the comparison, run from it with the `--set` lines
+  in the header of the new config).
+- Why: the setting decided on 2026-12-03 from the FiberCup tests of 2026-11-27 to
+  2026-12-03. `hold_min` 0.2 is the one confidence floor kept (0.1 was run beside it
+  until then). Scores: docs/MMF_TRACTOGRAPHY.md, "The FiberCup setting".
+
+## 2026-12-02 - `mmf.agree_tol`: after a coast, re-anchor only where the data agree with the heading
+
+- New key `tractography.mmf.agree_tol` (numeric, radians, default `Inf` = off; flat
+  option `mmf_agree_tol`; advanceFrame `'AgreeTol'`), read by `algorithm: mmf` with
+  `mmf.hold` `hold` or `march`: a tract coming out of the zone is re-anchored on the
+  data only where the angle between its carried `e1` and the data's `e1` (modulo
+  sign) is at most `agree_tol`. Where it is larger the coast goes on through the
+  trusted data: the frame is not re-anchored, the data are not read, the node is
+  reported as coasted, does not enter the buffer and counts towards `coast_max`, and
+  the next trusted node is tested again.
+- No behaviour change by default: with `Inf` a tract leaving the zone is always
+  re-anchored, as since 2026-11-23. The angle is the one the obsolete `mmf.exit_tol`
+  tested, but `exit_tol` stopped the tract (`exit`); `agree_tol` stops nothing.
+- Why: with `mmf.confidence: csd_peaks` on FiberCup (2026-12-02) most tracts of bundle
+  2 turned onto bundles 5 to 7 in the lower crossing because they were re-anchored on
+  a tensor axis that follows those bundles, at trusted one-peak voxels inside the
+  crossing (55 to 59 % of the turns) or in an arm of bundles 5 to 7 after a coast that
+  had bent (35 to 37 %).
+- `meta.mmf` gains `agree_tol` and `coasted_on_fraction` (the share of the steps that
+  coasted on at a trusted node; they count in `coasted_fraction` too). The log names
+  the tolerance and the share. Not measured on brain data; set `coast_max` with it
+  there.
+
 ## 2026-12-01 - `planar`: tracking in a plane, on for FiberCup
 
 - New key `tractography.planar` (`none`, the default, `xy`, `xz` or `yz`; flat option

@@ -160,7 +160,10 @@ function [tracts, frames, info] = advanceFrame(w, mf, dom, seeds, dir0, h, smax,
 %                 frame is always re-anchored, whatever its drift (a data
 %                 direction more than 'MaxTurn' from the heading at the
 %                 start of the step is still a 'turn', and in 'transport'
-%                 mode there is no re-anchoring). The exit test of
+%                 mode there is no re-anchoring), unless 'AgreeTol' is
+%                 given (2026-12-02): then only where the data's e_1 is
+%                 within that angle of the carried one, and elsewhere the
+%                 coast goes on through the trusted data. The exit test of
 %                 'ExitTol', which stopped a tract leaving with a drift
 %                 above it ('exit'), is obsolete since 2026-11-23 and
 %                 commented out below. So is 'ExitDelay' (2026-11-02 to
@@ -265,6 +268,27 @@ function [tracts, frames, info] = advanceFrame(w, mf, dom, seeds, dir0, h, smax,
 %       'CoastMax'
 %                 largest number of consecutive steps started in the zone
 %                 (default Inf)
+%       'AgreeTol'
+%                 the hold scheme: largest angle, in radians, between the
+%                 carried e_1 and the data's e_1 (modulo sign) with which a
+%                 tract coming out of the zone is re-anchored (default Inf:
+%                 always, no test; 2026-12-02). Where a coasting tract
+%                 reaches a trusted node whose data disagree with its
+%                 heading by more than this, THE COAST GOES ON: the frame is
+%                 not re-anchored there, the node is reported as coasted
+%                 and does not enter the buffer, and the next step keeps the
+%                 held (or marched) connection at every stage whatever the
+%                 confidence, until a trusted node where the data agree,
+%                 where the frame is re-anchored as before. So a trusted
+%                 place inside a crossing whose axis follows the other
+%                 bundle, or an arm of the other bundle, no longer turns
+%                 the tract into it. The angle is the one 'ExitTol' tested,
+%                 but 'ExitTol' stopped the tract ('exit'); here nothing
+%                 stops it: it ends where a coast ends ('CoastMax', which
+%                 these steps count towards, 'focus', the domain). Only in
+%                 the re-anchoring modes ('reanchor', 'adaptive'); in
+%                 'transport' mode nothing is re-anchored and the option
+%                 has no effect.
 %       'ExitTol' OBSOLETE since 2026-11-23: still accepted, so that old
 %                 callers run, but ignored whatever its value, with the
 %                 warning advanceFrame:obsoleteExitTol. A tract leaving
@@ -357,7 +381,10 @@ function [tracts, frames, info] = advanceFrame(w, mf, dom, seeds, dir0, h, smax,
 %                        point refer to the uncut end of the last step.
 %               coasted, confidence, held
 %                        the hold scheme (see 'Confidence'): per point,
-%                        whether the node lies in the zone, the confidence
+%                        whether the node lies in the zone (or, with
+%                        'AgreeTol', is a trusted node at which the coast
+%                        went on: coasted with a confidence at or above
+%                        'HoldMin'), the confidence
 %                        there (NaN without the scheme) and the Omega used
 %                        at the node [npts x m x m] (NaN at a clipped point,
 %                        empty without the scheme)
@@ -401,7 +428,9 @@ function [tracts, frames, info] = advanceFrame(w, mf, dom, seeds, dir0, h, smax,
 %   curvature and the transverse component through the zone by the flatness
 %   law of the planar connection instead, and info.spread was added; with
 %   three frame vectors by the matrix law of the flat connection since
-%   2026-11-02.
+%   2026-11-02. 'AgreeTol' (2026-12-02): a tract coming out of the zone is
+%   re-anchored only where the data agree with its heading, and coasts on
+%   elsewhere.
 
 %% --- options --------------------------------------------------------------
 order   = 4;
@@ -417,6 +446,7 @@ seedGrace  = 0;              % the hold scheme: arc length from the seed over wh
 holdK      = 3;
 holdCap    = Inf;
 coastMax   = Inf;
+agreeTol   = Inf;            % the hold scheme: largest angle between the carried and the data's e_1 at which a tract leaving the zone is re-anchored ('AgreeTol', 2026-12-02; Inf: always)
 % exitDelay  = 0;            % obsolete 2026-11-23: no coast beyond the zone's edge whatever 'ExitDelay' is
 holdTwist  = 'zero';
 holdCurv   = 'hold';
@@ -468,6 +498,9 @@ for n = 1:2:numel(varargin)
         case 'coastmax'
             validateattributes(val, {'numeric'}, {'scalar', 'real', 'nonnegative', 'nonnan'}, 'advanceFrame', '''CoastMax''');
             coastMax = double(val);
+        case 'agreetol'
+            validateattributes(val, {'numeric'}, {'scalar', 'real', 'nonnegative', 'nonnan'}, 'advanceFrame', '''AgreeTol''');
+            agreeTol = double(val);
         case 'exittol'                          % obsolete 2026-11-23: accepted and ignored, whatever the value
             warning('advanceFrame:obsoleteExitTol', ...
                 '''ExitTol'' is obsolete and ignored: a tract leaving the zone is always re-anchored.');
@@ -642,6 +675,7 @@ abuf    = NaN(nseed, holdK);                % hold scheme: the arc length of the
 spread  = cell(nseed, 1);                   % the transverse component used at the nodes
 hcount  = zeros(nseed, 1);
 coast   = zeros(nseed, 1);                  % consecutive steps started in the zone
+disag   = false(nseed, 1);                  % hold scheme: the tract coasts on at a trusted node whose data disagree with its heading ('AgreeTol', 2026-12-02)
 % grace   = zeros(nseed, 1);                % steps of coast left beyond the zone's edge ('ExitDelay', obsolete 2026-11-23)
 if useHold
     c0 = evalCL(X(:, 1:expdim));
@@ -682,10 +716,11 @@ for n = 1:nstep
         else
             holdOm = Om0;  sgS = sg0;  uE = ones(numel(idx), 1);
         end
-        forcedS = false(numel(idx), 1);         % no row coasts beyond the zone's edge ('ExitDelay' obsolete 2026-11-23)
+        forcedS = disag(idx);                   % rows whose coast goes on in trusted data that disagree with their heading ('AgreeTol', 2026-12-02; 'ExitDelay', which forced rows too, is obsolete since 2026-11-23)
         % forcedS = grace(idx) > 0;             % rows still coasting beyond the zone's edge ('ExitDelay')
         [Xn, En, Om1, maxRot, zoneS] = lieStep(Xa, Ea, h, order, omegaFcn, evalCL, holdMin, holdOm, expdim, forcedS, liftCL, gC);
-        zoneD = zoneS & ~forcedS;               % the start node is degenerate by the confidence (counts towards 'CoastMax')
+        zoneD = zoneS;                          % the start node coasts, by the confidence or held by 'AgreeTol' (counts towards 'CoastMax')
+        % zoneD = zoneS & ~forcedS;             % 'ExitDelay': the start node is degenerate by the confidence
         cE = evalCL(Xn(:, 1:expdim));           % confidence at the end of the step
         zoneC = ~(cE >= holdMin);               % the end node is degenerate by the confidence, or has no data (2026-11-24)
         if endGrace, zoneC = ~isfinite(cE); end % in the grace ('SeedGrace'): only no data is untrusted
@@ -697,7 +732,6 @@ for n = 1:nstep
         % grace(idx) = g;
         % zoneE = zoneC | g > 0;                % the end node still coasts
         sgS(~zoneS) = sgM(~zoneS);              % the transverse component used at the start node: the data's where trusted
-        fo = marchHold & zoneE & uE < uMin;
     else
         [Xn, En, Om1, maxRot] = lieStep(Xa, Ea, h, order, omegaFcn);
         zoneS = false(numel(idx), 1);  zoneE = zoneS;  zoneD = zoneS;  cE = NaN(numel(idx), 1);
@@ -707,6 +741,7 @@ for n = 1:nstep
     dr = NaN(numel(idx), 1);                    % drift of the transported heading at Xn
     dt = NaN(numel(idx), 1);                    % turn of the heading over the step as the data see it
     re = false(numel(idx), 1);                  % rows whose frame is re-anchored at Xn
+    heldOn = false(numel(idx), 1);              % rows whose coast goes on at Xn, a trusted node whose data disagree with the heading ('AgreeTol')
     % ex = false(numel(idx), 1);                % rows leaving the zone with a drift above the tolerance (obsolete 2026-11-23)
     if ~isempty(evalMF)
         Et = evalMF(Xn(:, 1:expdim));           % the data frame at the end of the step
@@ -718,12 +753,21 @@ for n = 1:nstep
         end
         if useHold && ~strcmp(mode, 'transport')
             leaving = (zoneS | forcedS) & ~zoneE;   % back in trusted data: re-anchor, whatever the drift
+            if isfinite(agreeTol)                   % 'AgreeTol' (2026-12-02): only where the data agree with the heading;
+                heldOn = leaving & ~(dr <= agreeTol);   % elsewhere the coast goes on: the node coasts, it is not re-anchored
+                zoneE(heldOn) = true;               % and does not enter the buffer, and the next step is held at every stage
+                leaving(heldOn) = false;
+            end
             re(leaving) = isfinite(dr(leaving));    % the exit test of 'ExitTol' is obsolete (2026-11-23):
             % re(leaving) = isfinite(dr(leaving)) & dr(leaving) <= exitTol;
             % ex(leaving) = dr(leaving) > exitTol;
             re(zoneE) = false;                  % never in the zone
         end
         En = reanchorRows(En, Et, re);
+    end
+    if useHold
+        disag(idx) = heldOn;                    % 'AgreeTol': these rows start their next step held
+        fo = marchHold & zoneE & uE < uMin;     % after 'AgreeTol', whose nodes coast on as well
     end
     [ka, ta, th] = curvatureTwist(Om1, m);
     for q = 1:numel(idx)
@@ -734,9 +778,9 @@ for n = 1:nstep
         if useHold
             held{k}(end+1, :, :) = Om1(q, :, :);                       %#ok<AGROW>
             spread{k}(end+1, 1) = sgS(q);                              %#ok<AGROW>
-            if zoneD(q)                                                % consecutive steps started in the degenerate zone
-                coast(k) = coast(k) + 1;
-            elseif ~forcedS(q)                                         % the steps of 'ExitDelay' neither count nor reset
+            if zoneD(q)                                                % consecutive steps started in the degenerate zone,
+                coast(k) = coast(k) + 1;                               % or held by 'AgreeTol' beyond it
+            else                                                       % (the steps of 'ExitDelay', obsolete, neither counted nor reset)
                 coast(k) = 0;
             end
             if ~zoneS(q) && ~forcedS(q) && isfinite(maxRot(q)) && th(q) <= holdCap   % a trusted node enters the ring
@@ -808,7 +852,7 @@ if ~isempty(idx)
     sgL = NaN(numel(idx), 1);
     if useHold                                  % the held (or marched) connection where the last node is in the zone
         cL = evalCL(X(idx, 1:expdim));
-        zL = ~(cL >= holdMin);                  % no data counts as the zone (2026-11-24); ('ExitDelay' obsolete 2026-11-23)
+        zL = ~(cL >= holdMin) | disag(idx);     % no data counts as the zone (2026-11-24); a node held by 'AgreeTol' coasts too; ('ExitDelay' obsolete 2026-11-23)
         % zL = isfinite(cL) & (cL < holdMin | grace(idx) > 0);
         sgL = sigmaFcn(X(idx, :), E(idx, :, :));
         [Om0, bl0, dv0, sb0, sg0] = ringMeans(hbuf(idx, :, :, :), sbuf(idx, :, :, :), dbuf(idx, :), abuf(idx, :), hcount(idx), m, holdTwist, holdCurv);
@@ -861,7 +905,7 @@ info.held       = held;
 info.spread     = spread;
 % info.hold.exitTol and info.hold.exitDelay: left out since 2026-11-23 ('ExitTol' and 'ExitDelay' obsolete)
 info.hold       = struct('on', useHold, 'holdMin', holdMin, 'holdK', holdK, 'holdCap', holdCap, ...
-                         'coastMax', coastMax, 'holdTwist', holdTwist, 'holdCurvature', holdCurv, 'holdDivergence', holdDiv);
+                         'coastMax', coastMax, 'agreeTol', agreeTol, 'holdTwist', holdTwist, 'holdCurvature', holdCurv, 'holdDivergence', holdDiv);
 info.order   = order;
 info.mode    = mode;
 info.twist   = twist;
@@ -880,9 +924,9 @@ function [Xn, En, Om1, maxRot, zone1] = lieStep(X, E, h, order, omegaFcn, evalCL
 % confidence is below holdMin uses the held connection holdOm of its tract
 % instead of the data - an array [n x m x m], or (MMF-4s) a function of the
 % stage's abscissa c in [0, 1] along the step returning that array, the
-% connection prescribed along the coast; the rows forced (logical, 'ExitDelay')
-% coast at every stage whatever the finite confidence; zone1 flags the tracts
-% whose start node is such.
+% connection prescribed along the coast; the rows forced (logical: 'AgreeTol',
+% and the obsolete 'ExitDelay') coast at every stage whatever the finite
+% confidence; zone1 flags the tracts whose start node is such.
 if nargin < 6
     evalCL = [];  holdMin = NaN;  holdOm = [];  expdim = size(X, 2);
 end
@@ -929,8 +973,8 @@ end
 function [Om, bad, th, zone] = stageOmega(X, E, omegaFcn, evalCL, holdMin, holdOm, expdim, forced)
 % The connection at a stage: from the data, or the held one of the tract
 % where the confidence of the data is below holdMin (hold scheme) or the
-% tract still coasts beyond the zone's edge (forced, 'ExitDelay'), the data
-% not being read there. A non-finite confidence is no data, which counts as
+% tract still coasts beyond the zone's edge (forced: 'AgreeTol', and the
+% obsolete 'ExitDelay'), the data not being read there. A non-finite confidence is no data, which counts as
 % the zone (2026-11-24): the held connection is used there too.
 zone = false(size(X, 1), 1);
 if ~isempty(evalCL)

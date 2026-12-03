@@ -1001,6 +1001,72 @@ classdef TestMmfTracker < matlab.unittest.TestCase
             tc.verifyEqual(tc.countOf(meta, 'coast'), 0);
             tc.verifyTrue(any(cellfun(@(t) max(t(:, 1)), T) > 50));      % beyond the pancakes, where an exit_tol of 0.2 stopped it until 2026-11-23
         end
+        function afterACoastTheTractIsReanchoredOnlyWhereTheDataAgree(tc)
+            % mmf.agree_tol (2026-12-02). Two columns of voxels inside the crossing of the
+            % fixture are single-fibre voxels of band B (CL 0.82, the axis along y): a
+            % trusted place inside a crossing whose tensor follows the other bundle, as 14
+            % of the 48 voxels of the lower crossing of the FiberCup phantom are with the
+            % CSD peaks. Without the test a tract of band A is re-anchored there and
+            % turns into band B. With agree_tol 0.5 rad it coasts on through them and
+            % through the pancakes beyond, and is re-anchored on band A, where the axis
+            % agrees with its heading.
+            nim = make_synthetic_nim('crossing');
+            for c = 1:3, nim.eval(43:44, 27:33, :, c) = nim.eval(10, 30, 3, c); end
+            nim.FA(43:44, 27:33, :) = nim.FA(10, 30, 3);
+            for scheme = {'hold', 'march'}
+                o = tc.holdOpts(scheme{1}); o.seed_mask = false(size(nim.FA)); o.seed_mask(10, 30, 3) = true;
+                o.seed_density = 8; o.max_arc = 100; o.max_steps = 500; o.angle_thresh = 0;
+                tc.verifyEqual(o.mmf_agree_tol, Inf, 'the schema default (Inf) reaches the options');
+                evalc('[T0, m0] = nim_tractography_mmf(nim, o);');
+                tc.verifyEqual(m0.mmf.agree_tol, Inf, scheme{1});
+                tc.verifyEqual(m0.mmf.coasted_on_fraction, 0, scheme{1});
+                tc.verifyTrue(all(cellfun(@(t) max(t(:, 1)), T0) < 47), [scheme{1} ': turned into band B at the trusted place']);
+                tc.verifyTrue(all(cellfun(@(t) max(abs(t(:, 2) - 30)), T0) > 3), [scheme{1} ': and left band A']);
+                o.mmf_agree_tol = 0.5;
+                evalc('[T, meta] = nim_tractography_mmf(nim, o);');
+                tc.assertNumElements(T, 8, scheme{1});
+                tc.verifyEqual(meta.mmf.agree_tol, 0.5, scheme{1});
+                tc.verifyGreaterThan(meta.mmf.coasted_on_fraction, 0, scheme{1});
+                tc.verifyEqual(tc.countOf(meta, 'exit'), 0, scheme{1});
+                tc.verifyTrue(all(cellfun(@(t) max(t(:, 1)), T) > 79), [scheme{1} ': through the crossing to the face of the volume']);
+                tc.verifyLessThan(max(cellfun(@(t) max(abs(t(:, 2) - 30)), T)), 0.3, scheme{1});
+                evalc('nim_check_tracker_output(T, meta);');
+            end
+        end
+        function theCoastGoesOnWhereTheDataDisagree(tc)
+            % mmf.agree_tol (2026-12-02) on the fixture of exitTolIsObsoleteWhateverItsValue:
+            % beyond the pancakes band A runs 30 degrees off, 0.52 rad. With agree_tol 0.2
+            % the tract is not re-anchored there, and nothing stops it (the retired exit
+            % test, on the same angle, did): it coasts on straight through the trusted
+            % band, its nodes there reported as coasted with a trusted confidence, to the
+            % face of the volume. With agree_tol 1, above the disagreement, it is
+            % re-anchored and follows the data out of the band, as without the test.
+            nim = make_synthetic_nim('crossing');
+            nim.evec(47:end, 27:33, :, 1, 1) = cosd(30); nim.evec(47:end, 27:33, :, 2, 1) = sind(30);
+            nim.evec(47:end, 27:33, :, 1, 2) = -sind(30); nim.evec(47:end, 27:33, :, 2, 2) = cosd(30);
+            o = tc.holdOpts('hold'); o.seed_mask = false(size(nim.FA)); o.seed_mask(30, 30, 3) = true;
+            o.seed_density = 8; o.max_arc = 100; o.max_steps = 500; o.angle_thresh = 225;
+            evalc('[T0, ~] = nim_tractography_mmf(nim, o);');
+            tc.verifyGreaterThan(max(cellfun(@(t) max(t(:, 2)), T0)), 33);   % re-anchored: along the 30 degrees, out of the band
+            o.mmf_agree_tol = 1;
+            evalc('[T1, m1] = nim_tractography_mmf(nim, o);');
+            tc.verifyEqual(T1, T0);
+            tc.verifyEqual(m1.mmf.coasted_on_fraction, 0);
+            o.mmf_agree_tol = 0.2; o.trace = true; o.trace_max = 0;
+            evalc('[T, meta] = nim_tractography_mmf(nim, o);');
+            tc.assertNumElements(T, 8);
+            tc.verifyEqual(tc.countOf(meta, 'exit'), 0);
+            tc.verifyTrue(all(cellfun(@(t) max(t(:, 1)), T) > 79));          % straight on, to the face of the volume
+            tc.verifyLessThan(max(cellfun(@(t) max(abs(t(:, 2) - 30)), T)), 0.3);
+            tc.verifyGreaterThan(meta.mmf.coasted_on_fraction, 0.2);
+            rec = meta.trace(1).forward;
+            if max(rec.pos(:, 1)) < 50, rec = meta.trace(1).backward; end
+            beyond = rec.pos(:, 1) > 48;
+            tc.verifyGreaterThan(nnz(beyond), 100);
+            tc.verifyTrue(all(rec.coasted(beyond)));                          % the coast goes on,
+            tc.verifyTrue(all(rec.confidence(beyond) >= o.mmf_hold_min));     % in trusted data,
+            tc.verifyFalse(any(rec.reanchored(beyond)));                      % never re-anchored
+        end
         function aCoastLongerThanTheCapStops(tc)
             nim = make_synthetic_nim('crossing');
             o = tc.holdOpts('hold'); o.seed_mask = false(size(nim.FA)); o.seed_mask(30, 30, 3) = true;
