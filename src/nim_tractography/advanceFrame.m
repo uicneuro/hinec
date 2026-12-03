@@ -289,6 +289,33 @@ function [tracts, frames, info] = advanceFrame(w, mf, dom, seeds, dir0, h, smax,
 %                 the re-anchoring modes ('reanchor', 'adaptive'); in
 %                 'transport' mode nothing is re-anchored and the option
 %                 has no effect.
+%       'HoldHeading'
+%                 the hold scheme: the heading a coast starts from
+%                 (2026-12-03). 'last' (default): the carried e_1 as it is
+%                 at the first node of the coast, i.e. the heading of the
+%                 last trusted node transported over one step. 'mean': at
+%                 the first node of the coast the frame is turned, by the
+%                 smallest rotation, so that its e_1 is the mean of the
+%                 carried e_1 at the trusted nodes of the run that ends
+%                 there, at most 'HoldK' of them (the nodes of the buffer
+%                 when the run is that long; a node from before an earlier
+%                 coast is never counted, and with fewer than two nodes in
+%                 the run the heading is left as it is). The heading of one
+%                 node carries the noise of the data at that node, and the
+%                 bend of the tensor axis towards the other bundle just
+%                 before a crossing; the mean over the buffer does not. On a
+%                 curved fibre the mean heading is the heading of the middle
+%                 of the run, so it lags the last node by kappa L/2 (L the
+%                 arc length of the run) and the coast no longer follows a
+%                 circle exactly. 'carried': the mean heading transported
+%                 from the middle of the run to the first node of the coast
+%                 by the held connection (the mean of the buffer; the
+%                 exponential of the pose over that arc), which removes the
+%                 lag where the curvature is constant, at the price of the
+%                 noise of the held curvature. The connection of the coast,
+%                 held or marched, is unchanged in both. The frame vectors
+%                 e_2, e_3 turn with e_1, so the held connection keeps its
+%                 meaning.
 %       'ExitTol' OBSOLETE since 2026-11-23: still accepted, so that old
 %                 callers run, but ignored whatever its value, with the
 %                 warning advanceFrame:obsoleteExitTol. A tract leaving
@@ -430,7 +457,8 @@ function [tracts, frames, info] = advanceFrame(w, mf, dom, seeds, dir0, h, smax,
 %   three frame vectors by the matrix law of the flat connection since
 %   2026-11-02. 'AgreeTol' (2026-12-02): a tract coming out of the zone is
 %   re-anchored only where the data agree with its heading, and coasts on
-%   elsewhere.
+%   elsewhere. 'HoldHeading' (2026-12-03): a coast can start from the mean
+%   heading of the buffer instead of the heading of its last node.
 
 %% --- options --------------------------------------------------------------
 order   = 4;
@@ -451,6 +479,7 @@ agreeTol   = Inf;            % the hold scheme: largest angle between the carrie
 holdTwist  = 'zero';
 holdCurv   = 'hold';
 holdDiv    = 'zero';         % MMF-4s: the divergence term of the march
+holdHeading = 'last';        % the hold scheme: the heading a coast starts from ('HoldHeading', 2026-12-03): the last node's, the mean of the buffer, or that mean carried to the node
 if mod(numel(varargin), 2) ~= 0
     error('advanceFrame:badOptions', 'Options must come in name/value pairs.');
 end
@@ -517,6 +546,8 @@ for n = 1:2:numel(varargin)
             holdCurv = validatestring(val, {'hold', 'zero', 'march'}, 'advanceFrame', '''HoldCurvature''');
         case 'holddivergence'
             holdDiv = validatestring(val, {'zero', 'hold'}, 'advanceFrame', '''HoldDivergence''');
+        case 'holdheading'
+            holdHeading = validatestring(val, {'last', 'mean', 'carried'}, 'advanceFrame', '''HoldHeading''');
         otherwise
             error('advanceFrame:badOptions', 'Unknown option ''%s''.', char(name));
     end
@@ -676,6 +707,9 @@ spread  = cell(nseed, 1);                   % the transverse component used at t
 hcount  = zeros(nseed, 1);
 coast   = zeros(nseed, 1);                  % consecutive steps started in the zone
 disag   = false(nseed, 1);                  % hold scheme: the tract coasts on at a trusted node whose data disagree with its heading ('AgreeTol', 2026-12-02)
+meanHead = useHold && ~strcmp(holdHeading, 'last');   % 'HoldHeading' (2026-12-03): a coast starts from the mean heading of the buffer
+ebuf    = NaN(nseed, holdK, spacedim);      % 'HoldHeading': the carried e_1 at the buffer's nodes (the slots of hbuf)
+hrun    = zeros(nseed, 1);                  % 'HoldHeading': trusted nodes in a row that entered the buffer, up to the current node
 % grace   = zeros(nseed, 1);                % steps of coast left beyond the zone's edge ('ExitDelay', obsolete 2026-11-23)
 if useHold
     c0 = evalCL(X(:, 1:expdim));
@@ -770,6 +804,32 @@ for n = 1:nstep
         fo = marchHold & zoneE & uE < uMin;     % after 'AgreeTol', whose nodes coast on as well
     end
     [ka, ta, th] = curvatureTwist(Om1, m);
+    if meanHead                                 % 'HoldHeading' (2026-12-03)
+        enters = ~zoneS & ~forcedS & isfinite(maxRot) & th <= holdCap;   % the start nodes that enter the buffer in the loop below
+        hrun(idx(~enters)) = 0;                 % the run of trusted nodes is broken
+        rowsE = find(enters);
+        for q = rowsE(:).'                      % their carried e_1, in the slot the loop below gives the node
+            ebuf(idx(q), mod(hcount(idx(q)), holdK) + 1, :) = Ea(q, 1, :);
+        end
+        hrun(idx(enters)) = hrun(idx(enters)) + 1;
+        rowsC = find(enters & zoneE & hrun(idx) >= 2);   % a coast starts at the end node: its heading from the run that ends at the start node
+        for q = rowsC(:).'
+            k    = idx(q);
+            nuse = min(hrun(k), holdK);
+            slot = mod(hcount(k) + 1 - (1:nuse), holdK) + 1;      % the last nuse nodes of the run, the newest first
+            b    = reshape(sum(ebuf(k, slot, :), 2), 1, spacedim);
+            nb   = norm(b);
+            a    = reshape(En(q, 1, :), 1, spacedim);
+            if ~(nb > 1e-6) || ~all(isfinite(b)), continue, end
+            b = b / nb;
+            if 1 + a * b.' < 1e-6, continue, end                  % the mean points backwards: leave the heading
+            Fq = turnFrame(En(q, :, :), a, b);                    % e_1 onto the mean heading by the smallest rotation
+            if strcmp(holdHeading, 'carried')                     % from the middle of the run to this node by the held connection
+                [~, Fq] = poseExp(zeros(1, spacedim), Fq, Om0(q, :, :), 0, h * (nuse + 1) / 2);
+            end
+            En(q, :, :) = Fq;
+        end
+    end
     for q = 1:numel(idx)
         k = idx(q);
         kappa{k}(end+1, 1) = ka(q);                                    %#ok<AGROW>
@@ -905,7 +965,7 @@ info.held       = held;
 info.spread     = spread;
 % info.hold.exitTol and info.hold.exitDelay: left out since 2026-11-23 ('ExitTol' and 'ExitDelay' obsolete)
 info.hold       = struct('on', useHold, 'holdMin', holdMin, 'holdK', holdK, 'holdCap', holdCap, ...
-                         'coastMax', coastMax, 'agreeTol', agreeTol, 'holdTwist', holdTwist, 'holdCurvature', holdCurv, 'holdDivergence', holdDiv);
+                         'coastMax', coastMax, 'agreeTol', agreeTol, 'holdTwist', holdTwist, 'holdCurvature', holdCurv, 'holdDivergence', holdDiv, 'holdHeading', holdHeading);
 info.order   = order;
 info.mode    = mode;
 info.twist   = twist;
@@ -1223,6 +1283,22 @@ th = sqrt(th2);
 end
 
 % =========================================================================
+function F = turnFrame(F, a, b)
+% The frame F [1 x m x spacedim] turned by the smallest rotation that takes
+% the unit vector a to the unit vector b (rows; a ~= -b): the reflection
+% across the plane normal to a followed by the one across the plane normal to
+% a + b, a rotation by the angle between a and b in their plane, whatever
+% the dimension. With e_1 = a the turned frame has e_1 = b and stays
+% orthonormal.
+c = a + b;
+d = 1 + a * b.';
+for j = 1:size(F, 2)
+    v = reshape(F(1, j, :), 1, []);
+    w = v - 2 * (v * a.') * a;
+    F(1, j, :) = w - ((w * c.') / d) * c;
+end
+end
+
 function [Xn, En] = poseExp(X, E, Om, cvel, h)
 % Exponential of the pose with the constant angular velocity Om (skew,
 % [n x m x m]) and the velocity cvel*e_1 over the arc length h:

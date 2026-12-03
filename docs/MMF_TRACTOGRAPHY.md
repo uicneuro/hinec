@@ -301,6 +301,31 @@ is the share of the steps that coasted on in trusted data (they count in
 again would coast on through white matter until one of those stops, so set
 `coast_max` with it. No effect with `hold: none` or `mode: transport`.
 
+**The heading a coast starts from (`mmf.hold_heading`, 2026-12-03; default `last`).**
+A coast keeps the frame it has at its first node: the heading of the last trusted
+node, transported over one step. One node carries the noise of the data at that node
+and, just before a crossing, the bend of the tensor axis towards the other bundle.
+With `mean`, at the first node of a coast the frame is turned, by the smallest
+rotation, so that its `e1` is the mean of the carried `e1` at the trusted nodes of the
+run that ends there, at most `hold_k` of them: the nodes of the buffer when the run is
+that long. A node from before an earlier coast is never counted, and a run of fewer
+than two nodes leaves the heading as it is. On a curved fibre the mean is the heading
+of the middle of the run, so it lags the last node by `kappa h (K + 1)/2`: with 18
+nodes and a step of 0.2 voxel, 5 to 9 degrees on circles of radius 22 to 12 voxels,
+and the coast then leaves the circle by 0.7 to 0.8 voxel (unit test
+`theCoastStartsFromTheMeanHeadingOfTheBuffer`). `carried` transports that mean from
+the middle of the run to the node by the held connection, which removes the lag where
+the curvature is constant, at the price of the noise of the held curvature. The
+connection of the coast, held or marched, is the same in all three, and `e2`, `e3`
+turn with `e1`. Measured on the FiberCup phantom before the option was written (traced
+run of 2026-12-03, 18 nodes, half-tracks of bundle 2 that start a coast at the lower
+crossing with a full buffer): from the top left (353 half-tracks) the last node is off
+the direction of the bundle by a median of 5.5 degrees with quartiles 12 degrees apart,
+and the mean heading by 6.3 degrees with quartiles 4.4 degrees apart; from the bottom
+right (61) by 8.1 and 1.6 degrees. So the mean narrows the scatter and removes a bend
+of the last few nodes, and it does not remove an offset that the whole buffer shares.
+No effect with `hold: none`. Not tested on brain data.
+
 **The mask and the FA floor are crossed like the zone** (leaving the volume still
 stops the tract, `outside`; with `mmf.mask_stop` and `mmf.fa_stop`, the defaults
 since 2026-11-27 and 2026-12-01, the half-track is then cut at the mask and at the
