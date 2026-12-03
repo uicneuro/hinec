@@ -173,6 +173,25 @@ The number then lives in `scoring/renauld2023/bundle.txt`, not in `mean_f1` — 
 ladders of [docs/CONVERGENCE.md](../docs/CONVERGENCE.md); it is cited by name in the
 report, so neither it nor `ismrm_wholebrain.yml` is renamed.
 
+### The FiberCup scored config — `fibercup_mmf4s.yml`  (for `run_tractography.sh`)
+
+MMF-4s on the FiberCup phantom as adopted on 2026-12-03, the config behind the
+FiberCup numbers of [docs/MMF_TRACTOGRAPHY.md](../docs/MMF_TRACTOGRAPHY.md): the hold
+confidence from the CSD peaks (`mmf.confidence: csd_peaks`, `mmf.peak_ratio` 0.5),
+`mmf.hold_min` 0.2, a buffer of 18 nodes (`mmf.hold_k`), the re-anchor rule at 0.6 rad
+(`mmf.agree_tol`), tracking in the plane (`planar: xy`), 49 seeds per voxel,
+`termination.fa_min` 0.03 and no removal of short tracts. It runs on the nim that
+`fibercup.yml` builds and needs no `--set`:
+
+```bash
+./bin/run_tractography.sh fibercup_mmf4s --source data/fibercup/hinec_pipeline/fibercup.mat
+python3 scripts/fibercup_score.py <run dir>
+```
+
+Its header gives the `--set` lines of the two baselines of the comparison (RK4 and
+MMF-4a), which run from `fibercup.yml`. These are settings of this phantom; the schema
+defaults (`hold_k` 3, `agree_tol` inf, `confidence` cl) are not changed by it.
+
 ### Dataset configs — `<dataset>[_variant].yml`  (for `run_hinec.sh`)
 
 | Config | What it builds |
@@ -180,6 +199,7 @@ report, so neither it nor `ismrm_wholebrain.yml` is renamed.
 | `ismrm2015.yml` | ISMRM-2015 phantom, no T1 registration |
 | `ismrm2015_t1reg.yml` | ISMRM-2015 phantom **with** T1→MNI registration |
 | `irontract.yml` | IronTract Challenge dataset |
+| `fibercup.yml` | FiberCup physical phantom (3 mm, 64 directions, b 1500); denoising, motion and eddy correction off; tracks in the plane (`planar: xy`) |
 | `ds000206.yml` | OpenNeuro ds000206 traveling-heads study (2 mm isotropic, multi-site); a physical-unit reference protocol |
 
 ### Default

@@ -1,0 +1,75 @@
+# fibercup_mmf4s — MMF-4s on the FiberCup phantom, the setting adopted on 2026-12-03.
+#
+# The scored config of FiberCup: the run that is compared with RK4, with MMF-4a and
+# with Table I of Aydogan and Shi 2021 (IEEE TMI 40(2)). It tracks on the nim that
+# config/fibercup.yml builds and needs no --set:
+#
+#   ./bin/run_tractography.sh fibercup_mmf4s --source data/fibercup/hinec_pipeline/fibercup.mat
+#   python3 scripts/fibercup_score.py <run dir>
+#
+# It is the tractography block of config/fibercup.yml with the protocol of the
+# comparison and the hold scheme as decided from the tests of 2026-11-27 to
+# 2026-12-03 (docs/MMF_TRACTOGRAPHY.md, "The FiberCup setting"):
+#
+#   seeding.density 49         100 499 seeds (2 051 tissue voxels x 49), against the
+#                              100 000 streamlines of the paper
+#   termination.fa_min 0.03,   the protocol of every FiberCup comparison since
+#   termination.min_arc 0      2026-11-10: a floor well below the phantom's FA (median
+#                              about 0.15) and no removal of short tracts, as in the paper
+#   termination.angle_max 0    no angle criterion (MMF-4s)
+#   mmf.confidence csd_peaks,  the tensor CL does not single out the crossings of this
+#   mmf.peak_ratio 0.5         phantom; the number of CSD peaks does (2026-11-27, 2026-12-02)
+#   mmf.hold_min 0.2           the one confidence floor kept since 2026-12-03 (0.1 was run
+#                              beside it until then)
+#   mmf.hold_k 18              a buffer of 18 trusted nodes, 3 voxels of path at this step
+#   mmf.agree_tol 0.6          after a coast, re-anchor only where the tensor axis is
+#                              within 0.6 rad (34 degrees) of the heading
+#
+# These are settings of this phantom. The schema defaults (hold_k 3, agree_tol inf,
+# confidence cl) are unchanged, and none of the three is tested on brain data.
+#
+# The two baselines of the comparison, as they were run on the same nim:
+#   RK4     ./bin/run_tractography.sh fibercup --source <nim> --set termination.fa_min=0.03 \
+#             --set termination.min_arc=0 --set seeding.density=49 --set algorithm=hinec
+#   MMF-4a  the same with --set algorithm=mmf --set mmf.reanchor_tol=0.2 \
+#             --set termination.angle_max=0 --set mmf.hold=none in place of algorithm=hinec
+# RK4 has no stop at the mask: in the comparison its tracts are cut at the mask before
+# they are scored (by the analysis of the reports, not by scripts/fibercup_score.py).
+#
+# Canonical nested schema. Only non-default values appear here, and the keys the
+# decision names; everything else comes from nim_config_schema defaults.
+# Any parameter can be overridden on the CLI: --set <path>=<value>
+
+tractography:
+  algorithm: mmf
+  field: dti
+  planar: xy              # the phantom is flat: track in the plane of its slices (config/fibercup.yml)
+  act: false
+  integrator:
+    method: rk4
+    step: 0.1666666667
+  interpolation:
+    method: spline        # C2 kernel: the connection is a derivative of the field
+  seeding:
+    density: 49
+    strategy: uniform
+    fa_min: 0
+  termination:
+    fa_min: 0.03
+    angle_max: 0
+    max_arc: 60
+    min_arc: 0
+  output:
+    arc_step: 0
+  csd:
+    lmax: 8
+    peak_thresh: 0.1
+  mmf:
+    mode: adaptive
+    reanchor_tol: 0.2
+    hold: march
+    hold_min: 0.2
+    hold_k: 18
+    confidence: csd_peaks
+    peak_ratio: 0.5
+    agree_tol: 0.6

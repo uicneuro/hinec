@@ -1,5 +1,23 @@
 # YAML Configuration Changelog
 
+## 2026-12-03 - `config/fibercup_mmf4s.yml`: the FiberCup setting of MMF-4s
+
+- New config `config/fibercup_mmf4s.yml`, the scored config of the FiberCup phantom for
+  `run_tractography.sh`: `algorithm: mmf` with `mmf.confidence: csd_peaks`,
+  `mmf.peak_ratio` 0.5, `mmf.hold_min` 0.2, `mmf.hold_k` 18 and `mmf.agree_tol` 0.6, in
+  the plane (`planar: xy`), with the protocol of the comparison (`seeding.density` 49,
+  `termination.fa_min` 0.03, `min_arc` 0, `angle_max` 0). It gives the same flat options
+  as `config/fibercup.yml` with the twelve `--set` values of the run it records
+  (`k18_ag06_h0_2` of 2026-12-03), so that run needs no `--set` any more:
+  `./bin/run_tractography.sh fibercup_mmf4s --source data/fibercup/hinec_pipeline/fibercup.mat`.
+- No schema change and no change of a default: `mmf.hold_k` 3, `mmf.agree_tol` `Inf`
+  and `mmf.confidence` `cl` stay, and `config/fibercup.yml` keeps its tractography block
+  (RK4 and MMF-4a, the baselines of the comparison, run from it with the `--set` lines
+  in the header of the new config).
+- Why: the setting decided on 2026-12-03 from the FiberCup tests of 2026-11-27 to
+  2026-12-03. `hold_min` 0.2 is the one confidence floor kept (0.1 was run beside it
+  until then). Scores: docs/MMF_TRACTOGRAPHY.md, "The FiberCup setting".
+
 ## 2026-12-02 - `mmf.agree_tol`: after a coast, re-anchor only where the data agree with the heading
 
 - New key `tractography.mmf.agree_tol` (numeric, radians, default `Inf` = off; flat
