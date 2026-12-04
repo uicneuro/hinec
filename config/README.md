@@ -186,13 +186,12 @@ report, so neither it nor `ismrm_wholebrain.yml` is renamed.
 
 ### The FiberCup scored configs — `fibercup_mmf4s.yml` and `fibercup_mmf4c.yml`  (for `run_tractography.sh`)
 
-MMF-4s on the FiberCup phantom as adopted on 2026-12-03, the config behind the
-FiberCup numbers of [docs/MMF_TRACTOGRAPHY.md](../docs/MMF_TRACTOGRAPHY.md): the hold
-confidence from the CSD peaks (`mmf.confidence: csd_peaks`, `mmf.peak_ratio` 0.5),
-`mmf.hold_min` 0.2, a buffer of 18 nodes (`mmf.hold_k`), the re-anchor rule at 0.6 rad
-(`mmf.agree_tol`), tracking in the plane (`planar: xy`), 49 seeds per voxel,
-`termination.fa_min` 0.03 and no removal of short tracts. It runs on the nim that
-`fibercup.yml` builds and needs no `--set`:
+MMF-4s on the FiberCup phantom as defined on 2026-12-04, the config behind the
+FiberCup numbers of [docs/MMF_TRACTOGRAPHY.md](../docs/MMF_TRACTOGRAPHY.md): the zone of
+the tensor CL (`mmf.confidence: cl`, since 2026-12-05), `mmf.hold_min` 0.2, a buffer of
+18 nodes (`mmf.hold_k`), the re-anchor rule at 0.6 rad (`mmf.agree_tol`), tracking in
+the plane (`planar: xy`), 49 seeds per voxel, `termination.fa_min` 0.03 and no removal
+of short tracts. It runs on the nim that `fibercup.yml` builds and needs no `--set`:
 
 ```bash
 ./bin/run_tractography.sh fibercup_mmf4s --source data/fibercup/hinec_pipeline/fibercup.mat
@@ -200,16 +199,20 @@ python3 scripts/fibercup_score.py <run dir>
 ```
 
 Its header gives the `--set` lines of the two baselines of the comparison (RK4 and
-MMF-4a), which run from `fibercup.yml`. These are settings of this phantom. Since
-2026-12-04 its buffer (18 nodes) and its rule (0.6 rad) are the schema defaults of
-MMF-4s, whose zone is that of the tensor CL; `fibercup_mmf4s` keeps the CSD-peak zone
-of the FiberCup tests, on which its scores were measured.
+MMF-4a), which run from `fibercup.yml`. These are settings of this phantom; its buffer
+(18 nodes) and its rule (0.6 rad) are the schema defaults of MMF-4s since 2026-12-04.
+Until 2026-12-04 the config had the zone of the CSD peaks (`mmf.confidence: csd_peaks`,
+`mmf.peak_ratio` 0.5), the FiberCup setting of 2026-12-03 on which the earlier FiberCup
+scores were measured; that setting is `fibercup_mmf4s --set mmf.confidence=csd_peaks`.
+On this phantom CL is below 0.2 in 76% of the tissue, so MMF-4s with the CL zone tracks
+few seeds and leaves most of its tracts without a connection.
 
-`fibercup_mmf4c.yml` is the same config with `mmf.follow: csd_peaks`, which makes it
-**MMF-4c** (2026-12-04): inside untrusted data a tract follows the CSD peak nearest its
-heading, where one lies within `mmf.follow_tol` (0.6 rad, the schema default) of it,
-instead of coasting on its buffer. It gives the same options as `fibercup_mmf4s` with
-`--set mmf.follow=csd_peaks`:
+`fibercup_mmf4c.yml` is the same config with the zone of the CSD peaks and
+`mmf.follow: csd_peaks`, which makes it **MMF-4c** (2026-12-04): inside untrusted data a
+tract follows the CSD peak nearest its heading, where one lies within `mmf.follow_tol`
+(0.6 rad, the schema default) of it, instead of coasting on its buffer. It gives the
+same options as `fibercup_mmf4s` with `--set mmf.confidence=csd_peaks --set
+mmf.follow=csd_peaks`:
 
 ```bash
 ./bin/run_tractography.sh fibercup_mmf4c --source data/fibercup/hinec_pipeline/fibercup.mat
@@ -217,9 +220,9 @@ python3 scripts/fibercup_score.py <run dir>
 ```
 
 A test of this phantom runs the four schemes side by side, RK4, MMF-4a, MMF-4s and
-MMF-4c, and compares them on the seeds that MMF-4s and MMF-4c track (the seeds in
-trusted data). The schema default of `mmf.follow` stays `none`. On brain data MMF-4c
-is `mmf_dti_mmf4c.yml`.
+MMF-4c, and compares them on the seeds that both zones trust (MMF-4s and MMF-4c track
+only the seeds in trusted data). The schema default of `mmf.follow` stays `none`. On
+brain data MMF-4c is `mmf_dti_mmf4c.yml`.
 
 ### Dataset configs — `<dataset>[_variant].yml`  (for `run_hinec.sh`)
 

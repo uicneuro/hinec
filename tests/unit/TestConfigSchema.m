@@ -213,24 +213,29 @@ classdef TestConfigSchema < matlab.unittest.TestCase
             tc.verifyError(@() load_config_yaml(p), 'load_config_yaml:outOfRange');
         end
 
-        function theFiberCupConfigOfMmf4cIsMmf4sWithFollow(tc)
-            % config/fibercup_mmf4c.yml (2026-12-04) is MMF-4c on the FiberCup phantom:
-            % config/fibercup_mmf4s.yml with mmf.follow csd_peaks and nothing else. It
-            % gives the flat options of fibercup_mmf4s with --set mmf.follow=csd_peaks,
-            % which is how the test of 2026-12-04 ran MMF-4c, with the tolerance of 0.6
-            % rad kept that day. fibercup_mmf4s itself follows nothing (follow none).
+        function theFiberCupConfigOfMmf4cIsMmf4sWithTheCsdPeaks(tc)
+            % config/fibercup_mmf4s.yml is MMF-4s as defined on 2026-12-04, with the
+            % zone of the tensor CL since 2026-12-05 (confidence cl), and follows
+            % nothing. config/fibercup_mmf4c.yml (2026-12-04) is MMF-4c on the FiberCup
+            % phantom: fibercup_mmf4s with the zone of the CSD peaks and mmf.follow
+            % csd_peaks, and nothing else, with the tolerance of 0.6 rad kept on
+            % 2026-12-04. Only MMF-4c reads the CSD.
             w = warning('off','all'); cw = onCleanup(@() warning(w));
             cs = load_config_yaml(fullfile(tc.Root, 'config', 'fibercup_mmf4s.yml'));
             cc = load_config_yaml(fullfile(tc.Root, 'config', 'fibercup_mmf4c.yml'));
             os = nim_config_to_options(cs);
             oc = nim_config_to_options(cc);
+            tc.verifyEqual(os.mmf_confidence, 'cl');
             tc.verifyEqual(os.mmf_follow, 'none');
             tc.verifyEqual(os.mmf_hold, 'march');
+            tc.verifyEqual(os.mmf_hold_k, 18);
+            tc.verifyEqual(os.mmf_agree_tol, 0.6);
+            tc.verifyEqual(oc.mmf_confidence, 'csd_peaks');
             tc.verifyEqual(oc.mmf_follow, 'csd_peaks');
             tc.verifyEqual(oc.mmf_follow_tol, 0.6);
             tc.verifyEqual(oc.mmf_hold, 'march');
-            ow = nim_config_to_options(nim_config_apply_overrides(cs, {'mmf.follow=csd_peaks'}));
-            tc.verifyEqual(oc, ow, 'fibercup_mmf4c must be fibercup_mmf4s with mmf.follow csd_peaks.');
+            ow = nim_config_to_options(nim_config_apply_overrides(cs, {'mmf.confidence=csd_peaks', 'mmf.follow=csd_peaks'}));
+            tc.verifyEqual(oc, ow, 'fibercup_mmf4c must be fibercup_mmf4s with mmf.confidence csd_peaks and mmf.follow csd_peaks.');
         end
 
         function theDefaultsOfMmfAreMmf4s(tc)

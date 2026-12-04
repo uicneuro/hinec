@@ -192,7 +192,8 @@ the schema defaults since that day (`hold_k` was 3 and `agree_tol` `Inf` until t
 so `algorithm: mmf` alone and `config/mmf_dti_march.yml` run MMF-4s. Only **MMF-4c**
 reads the CSD peaks, for its zone (`confidence: csd_peaks`) and for its direction in
 the crossings (`follow: csd_peaks`, [below](#follow)): `config/mmf_dti_mmf4c.yml` on
-brain data, `config/fibercup_mmf4c.yml` on the FiberCup phantom. `advanceFrame` keeps
+brain data, `config/fibercup_mmf4c.yml` on the FiberCup phantom, where MMF-4s is
+`config/fibercup_mmf4s.yml` (with the CL zone since 2026-12-05). `advanceFrame` keeps
 its own defaults (`'HoldK'` 3, `'AgreeTol'` `Inf`), and the fixtures of the tests of the
 tracker pin those two values.
 
@@ -309,9 +310,10 @@ and the next trusted node is tested again. The angle is the one the retired
 nothing, and such a tract ends where a coast ends: at the mask, at the FA floor, at
 the focus of a marched fan, at `coast_max` or `max_arc`. `meta.mmf.coasted_on_fraction`
 is the share of the steps that coasted on in trusted data (they count in
-`coasted_fraction` too). Not measured on brain data: there a tract that never agrees
-again would coast on through white matter until one of those stops, so set
-`coast_max` with it. No effect with `hold: none` or `mode: transport`.
+`coasted_fraction` too). On ISMRM 2015 ([below](#ismrm-1204)) 3.2% of the steps of
+MMF-4s coasted on in trusted data, with no `coast_max`. A tract that never agrees again
+coasts on through white matter until one of those stops; `coast_max` caps it. No
+effect with `hold: none` or `mode: transport`.
 
 <a id="follow"></a>**MMF-4c: following the nearest CSD peak inside the zone (`mmf.follow:
 csd_peaks`, 2026-12-04; default `none`).** A coast is blind: in the zone the tract reads no data
@@ -357,8 +359,9 @@ followed. Where only part of the eight voxels qualify, the mean is one-sided and
 or leads the peak field by up to half a voxel: at the edge of such a sector the coast
 then starts 1.4 degrees off the tangent, and the tract is 0.17 voxel off its circle
 where the march alone stays within 0.10. On the FiberCup phantom MMF-4c makes 45% more
-valid connections than MMF-4s from the same seeds and about as few invalid ones
-("MMF-4c on FiberCup" below); it has not been run on brain data.
+valid connections than MMF-4s with the CSD-peak zone from the same seeds and about as
+few invalid ones ("MMF-4c on FiberCup" below). On ISMRM 2015 it has the highest mean F1
+of the four schemes, 0.500 ("MMF-4c and MMF-4s on ISMRM 2015" below).
 
 **The mask and the FA floor are crossed like the zone** (leaving the volume still
 stops the tract, `outside`; with `mmf.mask_stop` and `mmf.fa_stop`, the defaults
@@ -628,9 +631,11 @@ run tracks in the plane of the phantom (`planar: xy`), stops at the mask and at 
 floor (`termination.fa_min` 0.03), removes no short tract and seeds 49 points per
 voxel (100 499 seeds). These are settings of this phantom. Since 2026-12-04 the buffer
 of 18 nodes and the rule at 0.6 rad are the schema defaults of MMF-4s, whose zone is
-that of the tensor CL; this config keeps the CSD-peak zone of the FiberCup tests, on
-which its scores were measured. `hold_min` 0.2 is the one floor kept since 2026-12-03;
-0.1 was run beside it until then.
+that of the tensor CL, and since 2026-12-05 `config/fibercup_mmf4s.yml` has the CL zone
+too (["MMF-4s with the CL zone on FiberCup"](#fibercup-cl) below). The setting of this
+section, on which the scores of this section and of the next were measured, is
+`fibercup_mmf4s` with `--set mmf.confidence=csd_peaks`. `hold_min` 0.2 is the one floor
+kept since 2026-12-03; 0.1 was run beside it until then.
 
 The rows below are scores of `scripts/fibercup_score.py` (the connectivity protocol of
 Côté et al. 2013 as in Table I of Aydogan and Shi 2021: end points only, tolerance 0,
@@ -644,7 +649,7 @@ mask; its tracts are cut at the mask before they are scored.
 
 | run | tracts | VB | IB | NC % | IC % | VC % | overall | VC/(VC+IC) % |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|
-| MMF-4s, `fibercup_mmf4s` | 39 383 | 7 | 19 | 81.6 | 2.6 | 15.8 | 1.17 | 86.0 |
+| MMF-4s, CSD-peak zone | 39 383 | 7 | 19 | 81.6 | 2.6 | 15.8 | 1.17 | 86.0 |
 | RK4, on the seeds of MMF-4s | 39 383 | 6 | 16 | 62.1 | 20.0 | 17.9 | 1.05 | 47.1 |
 | MMF-4a (`mmf.hold: none`), on the seeds of MMF-4s | 39 382 | 6 | 25 | 65.0 | 17.8 | 17.2 | 1.07 | 49.2 |
 | RK4, all its seeds | 99 396 | 6 | 17 | 68.3 | 19.4 | 12.3 | 1.13 | 38.9 |
@@ -672,8 +677,9 @@ digit with the published Table I (NC / IC / VC / overall: SD_STREAM 80.4 / 1.0 /
 ### MMF-4c on FiberCup (`config/fibercup_mmf4c.yml`, 2026-12-04)
 
 MMF-4c is the FiberCup setting of MMF-4s with `mmf.follow: csd_peaks` (`follow_tol` 0.6
-rad): the same confidence, floor, buffer and re-anchor rule, and inside untrusted data
-the tract follows the CSD peak nearest its heading instead of coasting on its buffer.
+rad): the same confidence (the CSD peaks), floor, buffer and re-anchor rule, and inside
+untrusted data the tract follows the CSD peak nearest its heading instead of coasting
+on its buffer. MMF-4s in this section is that setting, with the CSD-peak zone.
 The four schemes of a FiberCup test, RK4, MMF-4a, MMF-4s and MMF-4c, were run at one
 commit (de577b1) on 2026-12-04, at 49 seeds per voxel, and scored as in the table
 above. RK4, MMF-4a and MMF-4s repeat their runs of 2026-12-02 and 2026-12-03 point for
@@ -684,7 +690,7 @@ on those seeds.
 |---|--:|--:|--:|--:|--:|--:|--:|--:|
 | RK4, on the seeds of MMF-4s | 39 383 | 6 | 16 | 62.1 | 20.0 | 17.9 | 1.05 | 47.1 |
 | MMF-4a, on the seeds of MMF-4s | 39 382 | 6 | 25 | 65.0 | 17.8 | 17.2 | 1.07 | 49.2 |
-| MMF-4s, `fibercup_mmf4s` | 39 383 | 7 | 19 | 81.6 | 2.6 | 15.8 | 1.17 | 86.0 |
+| MMF-4s, CSD-peak zone | 39 383 | 7 | 19 | 81.6 | 2.6 | 15.8 | 1.17 | 86.0 |
 | MMF-4c, `fibercup_mmf4c` | 39 383 | 7 | 20 | 74.3 | 2.8 | 22.8 | 1.07 | 89.0 |
 | MMF-4c with `follow_tol` 0.4 | 39 383 | 7 | 23 | 77.8 | 4.1 | 18.0 | 1.13 | 81.4 |
 | MMF-4c with `follow_tol` 0.8 | 39 383 | 7 | 22 | 70.4 | 5.2 | 24.4 | 1.03 | 82.4 |
@@ -720,7 +726,97 @@ What MMF-4c reads: 42.3% of all its steps follow a CSD peak, which is 93% of its
 in untrusted data (52% of the tissue here). In trusted data it marches the connection
 of the tensor field as MMF-4s does; inside untrusted data its direction comes from the
 CSD peaks. RK4 and MMF-4a read the tensor field only, so the table compares schemes
-with different inputs. MMF-4c has not been run on brain data.
+with different inputs.
+
+<a id="fibercup-cl"></a>
+### MMF-4s with the CL zone on FiberCup (2026-12-05)
+
+With the definitions of 2026-12-04 MMF-4s reads the tensor alone, so on 2026-12-05 it
+was run on the phantom with the zone of the tensor CL (`fibercup_mmf4s` with `--set
+mmf.confidence=cl` at 0ad54d6; `config/fibercup_mmf4s.yml` gives the same options since
+then) and compared with the runs of 2026-12-04. CL is below 0.2 in 76.5% of the tissue
+voxels of this phantom (the CSD peaks: 52%), and the tracker warns that at this floor
+the zone is the tissue rather than its crossings. MMF-4s tracks the 12 066 seeds that
+CL trusts (87 330 lie in its zone), and 11 701 of them are trusted by the CSD peaks
+too. All five runs on those 11 701 seeds, scored as above:
+
+| run | VB | IB | NC % | IC % | VC % | overall | VC/(VC+IC) % | valid tracts |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|
+| RK4, cut at the mask | 6 | 15 | 53.9 | 16.3 | 29.8 | 0.90 | 64.7 | 3 485 |
+| MMF-4a | 6 | 19 | 61.3 | 12.6 | 26.1 | 0.97 | 67.5 | 3 054 |
+| MMF-4s, CL zone (`fibercup_mmf4s`) | 6 | 6 | 87.9 | 0.3 | 11.8 | 1.25 | 97.4 | 1 378 |
+| MMF-4s, CSD-peak zone | 7 | 11 | 72.3 | 2.8 | 24.9 | 1.04 | 90.0 | 2 916 |
+| MMF-4c, `fibercup_mmf4c` | 7 | 10 | 64.1 | 2.8 | 33.1 | 0.93 | 92.2 | 3 874 |
+
+As run, on its 12 066 seeds, MMF-4s with the CL zone has NC 88.2%, IC 0.3%, VC 11.5% and
+overall 1.25. Its tracts coast in 56% of their steps, and half of its half-tracks end at
+the side wall of the mask. Bundle 1, which CL leaves almost entirely untrusted, has no
+valid tract, and bundle 2 has 4. With the CSD-peak zone the same scheme makes 1 538 more
+valid tracts from these seeds (3.9 standard errors, taken over groups of seeds as
+above). MMF-4c makes the most valid tracts and finds all 7 bundles; seed by seed it
+gains 389 valid tracts on RK4 (1.9 standard errors) and 820 on MMF-4a (2.8), and makes
+1 574 fewer invalid connections than RK4 (3.6). By the overall score RK4 is first on
+these seeds, because MMF-4c leaves more tracts without a connection. At the lower X,
+52% of the half-tracks that come in on bundle 2 pass straight with MMF-4c, 28% with
+MMF-4s with the CL zone (26% turn into bundles 5 to 7), and none with RK4 and MMF-4a.
+These seeds lie where CL is high, away from the crossings, so every run scores better
+on them than over all its seeds. A lower `hold_min` for CL on this phantom has not been
+tried.
+
+<a id="ismrm-1204"></a>
+### MMF-4c and MMF-4s on ISMRM 2015 (2026-12-04)
+
+The four schemes on the ISMRM 2015 phantom with the definitions of 2026-12-04: RK4
+(`algorithm: hinec`), MMF-4a (`mmf.hold: none`), MMF-4s (`config/mmf_dti_march.yml`:
+the zone of the tensor CL, 18 nodes, the rule at 0.6 rad) and MMF-4c
+(`config/mmf_dti_mmf4c.yml`). The settings and the scorer are those of
+["MMF-4s on data"](#on-data) above (`termination.fa_min` 0.08, `min_arc` 15, `max_arc`
+400, one seed in each of the 74 856 voxels of the mask with FA at least 0.1), with the
+stops at the mask and at the FA floor and `hold_min` 0.2. MMF-4s and MMF-4c ran at
+0ad54d6 with their settings given by `--set` (the presets of this commit give the same
+options); RK4 and MMF-4a are the runs of 2026-12-03, which ran again at 0ad54d6 to the
+same track files, byte for byte.
+
+MMF-4s and MMF-4c track only the seeds in trusted data, and their zones trust different
+seeds: CL is below 0.2 in 37.9% of the tissue voxels, so MMF-4s tracks 41 942 seeds; the
+CSD peaks call 24.7% untrusted, so MMF-4c tracks 60 165; 38 398 seeds are trusted by
+both. The first four rows give each scheme as run, the last four all of them on the
+seeds both trust, where the scorer's decision for each tract is kept and OL, OR and F1
+are recomputed from the valid tracts of those seeds (the recomputation repeats the
+scorer's numbers of every whole run). VB counts the bundles with a valid tract, of the
+26 in the scorer's configuration.
+
+| run | seeds | streamlines | valid | VB | OL | OR | mean F1 |
+|---|--:|--:|--:|--:|--:|--:|--:|
+| RK4 | 74 856 | 58 423 | 32 696 | 22 | 0.378 | 0.236 | 0.417 |
+| MMF-4a | 74 856 | 58 172 | 31 101 | 23 | 0.501 | 0.415 | 0.482 |
+| MMF-4s, `mmf_dti_march` | 41 942 | 35 532 | 20 333 | 23 | 0.450 | 0.314 | 0.473 |
+| MMF-4c, `mmf_dti_mmf4c` | 60 165 | 54 702 | 31 852 | 24 | 0.521 | 0.429 | 0.500 |
+| RK4, on the seeds both trust | 38 398 | 36 504 | 21 607 | 22 | 0.351 | 0.188 | 0.408 |
+| MMF-4a, on the seeds both trust | 38 398 | 36 427 | 20 625 | 23 | 0.448 | 0.310 | 0.465 |
+| MMF-4s, on the seeds both trust | 38 398 | 35 449 | 20 308 | 23 | 0.450 | 0.314 | 0.473 |
+| MMF-4c, on the seeds both trust | 38 398 | 36 350 | 22 110 | 23 | 0.467 | 0.335 | 0.478 |
+
+MMF-4c has the highest mean F1, as run and on the same seeds, and the most bundles.
+The moving-frame schemes lead RK4 by overlap, at a higher overreach. Seed by seed (the
+change in valid tracts, with the standard error over blocks of 4 and of 8 voxels of
+seeds, the larger taken), MMF-4c makes 1 802 more valid tracts than MMF-4s on the seeds
+both trust (8.8 standard errors) and 1 936 more than MMF-4a on the seeds the CSD peaks
+trust (6.7). Against RK4 the change is small (+373 on the seeds the CSD peaks trust,
+0.9 standard errors; +503 on the seeds both trust, 1.7), so the higher F1 of MMF-4c
+comes from valid tracts that cover more of each bundle. MMF-4s makes 1 345 fewer valid
+tracts than RK4 on the seeds CL trusts (4.1) and about as many as MMF-4a (-366, 1.4),
+with a higher F1 than both.
+
+In the zone MMF-4s took 20.4% of its steps and MMF-4c 7.0% (4.9% followed a CSD peak;
+every voxel of its zone has a peak that counts), and 3.2% and 1.7% of the steps coasted
+on in trusted data (`agree_tol`). The half-tracks of MMF-4s ended at the FA floor
+(76.1%), at the mask (18.1%) or at the focus of a marched fan (5.8%), those of MMF-4c at
+83.2%, 15.0% and 1.8%. Four more runs started with these give: MMF-4s with the CSD-peak
+zone (18 nodes, 0.6 rad) F1 0.486, MMF-4s with the defaults of 2026-12-03 (CL, 3 nodes,
+no rule) 0.472, MMF-4c with those defaults (the CL zone, following the CSD peaks) 0.486,
+and MMF-4a 0.482 again. On this phantom the buffer of 18 nodes and the rule at 0.6 rad
+thus change the F1 of MMF-4s by 0.001.
 
 ## Files
 
@@ -731,8 +827,10 @@ with different inputs. MMF-4c has not been run on brain data.
   MMF-4s (the schema defaults: the zone of the tensor CL, 18 nodes, the rule at 0.6 rad)
 - `config/mmf_dti_mmf4c.yml` — the same with the zone and the direction in it from the
   CSD peaks: MMF-4c on brain data
-- `config/fibercup_mmf4s.yml` — the scored config of the FiberCup phantom: MMF-4s with
-  the CSD-peak confidence, `hold_min` 0.2, a buffer of 18 nodes and the re-anchor rule at
-  0.6 rad
-- `config/fibercup_mmf4c.yml` — the same with `mmf.follow: csd_peaks`: MMF-4c
+- `config/fibercup_mmf4s.yml` — the scored config of the FiberCup phantom: MMF-4s as
+  defined on 2026-12-04 (the zone of the tensor CL since 2026-12-05), `hold_min` 0.2, a
+  buffer of 18 nodes and the re-anchor rule at 0.6 rad; with `--set
+  mmf.confidence=csd_peaks` the FiberCup setting of 2026-12-03
+- `config/fibercup_mmf4c.yml` — the same with the zone and the direction in it from the
+  CSD peaks (`mmf.confidence` and `mmf.follow: csd_peaks`): MMF-4c
 - `tests/unit/TestMmfTracker.m`

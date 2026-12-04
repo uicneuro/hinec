@@ -1,5 +1,26 @@
 # YAML Configuration Changelog
 
+## 2026-12-05 - `config/fibercup_mmf4s.yml`: MMF-4s with the zone of the tensor CL
+
+- By the definitions of 2026-12-04 MMF-4s reads the tensor alone and only MMF-4c reads
+  the CSD. `config/fibercup_mmf4s.yml` now sets `mmf.confidence: cl`; it had
+  `csd_peaks`, the FiberCup setting of 2026-12-03. Every other key is unchanged, and
+  `mmf.peak_ratio` 0.5 and `tractography.csd.*` stay for the CSD-peak zone and for
+  MMF-4c. The setting of 2026-12-03 is `fibercup_mmf4s --set mmf.confidence=csd_peaks`.
+  The config gives the options of the FiberCup run of 2026-12-05 (`fibercup_mmf4s --set
+  mmf.confidence=cl` at 0ad54d6).
+- `config/fibercup_mmf4c.yml` keeps its keys (only its comments change); it is now
+  `fibercup_mmf4s` with `mmf.confidence: csd_peaks` and `mmf.follow: csd_peaks` (the unit test
+  `theFiberCupConfigOfMmf4cIsMmf4sWithFollow` is now
+  `theFiberCupConfigOfMmf4cIsMmf4sWithTheCsdPeaks`).
+- What changes: `fibercup_mmf4s` with no `--set` now tracks only the seeds that CL
+  trusts. On this phantom CL is below 0.2 in 76% of the tissue, the tracker warns that
+  the zone is then the tissue rather than its crossings, and the run tracks 12 066 of
+  the 100 499 seeds and leaves 88% of its tracts without a connection
+  (`docs/MMF_TRACTOGRAPHY.md`, "MMF-4s with the CL zone on FiberCup"). The results of
+  the definitions on ISMRM 2015 are in "MMF-4c and MMF-4s on ISMRM 2015" there (mean
+  F1: MMF-4c 0.500, MMF-4a 0.482, MMF-4s 0.473, RK4 0.417).
+
 ## 2026-12-04 - MMF-4s reads the tensor alone: `mmf.hold_k` 18 and `mmf.agree_tol` 0.6 are the defaults; `config/mmf_dti_mmf4c.yml`
 
 - The definitions of 2026-12-04: **MMF-4s** is the march (`hold: march`) through the
