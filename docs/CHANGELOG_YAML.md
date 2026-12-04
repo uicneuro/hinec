@@ -1,5 +1,49 @@
 # YAML Configuration Changelog
 
+## 2026-12-04 - `mmf.follow`: MMF-4c, in the zone a tract follows the nearest CSD peak; `config/fibercup_mmf4c.yml`
+
+- New keys `tractography.mmf.follow` (`none`, the default, or `csd_peaks`; flat option
+  `mmf_follow`; advanceFrame `'Guide'`) and `tractography.mmf.follow_tol` (radians,
+  default 0.6; `mmf_follow_tol`; `'GuideTol'`), read by `algorithm: mmf` with `mmf.hold`
+  `hold` or `march`. `hold: march` with `follow: csd_peaks` is **MMF-4c**, named on
+  2026-12-04; with `follow: none` it is MMF-4s as before. With `csd_peaks`, at every
+  node of the zone the frame is turned onto the CSD peak nearest the heading where one
+  lies within `follow_tol` of it, and the step from such a node takes the curvature of
+  the peak field instead of the connection of the buffer; where no peak qualifies the
+  tract coasts as before. The peak at a point is the mean, with the trilinear weights,
+  of the nearest peaks of the eight voxels around it that lie within the tolerance (not
+  used where they hold less than half of the weight of the voxels that have a peak).
+  The peaks that count are those of `mmf.peak_ratio`, and with `tractography.planar`
+  their component across the plane is removed. A node that follows a peak stays a node
+  of the zone: coasted, not in the buffer, and re-anchored on the tensor where the
+  tract leaves the zone. Step 2 provisions the CSD peaks from `tractography.csd.*`, as
+  for `mmf.confidence: csd_peaks`.
+- New config `config/fibercup_mmf4c.yml`: `config/fibercup_mmf4s.yml` with
+  `mmf.follow: csd_peaks` (and `follow_tol` 0.6 written out). It gives the same flat
+  options as `fibercup_mmf4s` with `--set mmf.follow=csd_peaks`, which is how the test
+  of 2026-12-04 ran MMF-4c (unit test `theFiberCupConfigOfMmf4cIsMmf4sWithFollow`).
+  `config/fibercup_mmf4s.yml` is unchanged.
+- No behaviour change by default: `follow` stays `none`. Checked in GNU Octave on 368
+  seeds of the FiberCup setting (every node of every tract is the same as before the
+  change), and in MATLAB by the test of 2026-12-04, where RK4, MMF-4a and MMF-4s repeat
+  their runs of 2026-12-02 and 2026-12-03 point for point.
+- `meta.mmf` gains `follow`, `follow_tol` and `guided_fraction` (the share of the steps
+  that end at a node that followed a peak), the trace gains `guided` per node, and the
+  log names the option, and MMF-4c when `hold` is `march`.
+- Why: on FiberCup (2026-12-03) most of the tracts that RK4 connects wrongly end
+  without a connection in MMF-4s, during a coast at the side wall of the phantom near
+  a crossing. A coast that starts from the mean heading of its buffer was tested that
+  day and did not help (it is not in HINEC). This remedy was adopted on 2026-12-04: a
+  tract reads the CSD peaks where the tensor cannot be read.
+- FiberCup, 2026-12-04, HINEC de577b1, 49 seeds per voxel, on the 39 383 seeds that
+  MMF-4s and MMF-4c track (NC, IC, VC, overall): RK4 62.1%, 20.0%, 17.9%, 1.05; MMF-4a
+  65.0%, 17.8%, 17.2%, 1.07; MMF-4s 81.6%, 2.6%, 15.8%, 1.17; MMF-4c 74.3%, 2.8%,
+  22.8%, 1.07. With `follow_tol` 0.4: 77.8%, 4.1%, 18.0%, 1.13; with 0.8: 70.4%, 5.2%,
+  24.4%, 1.03 (626 more valid tracts than 0.6 and 938 more invalid connections). The
+  default 0.6 is kept. See docs/MMF_TRACTOGRAPHY.md, "MMF-4c on FiberCup".
+- 42.3% of the steps of MMF-4c on FiberCup follow a CSD peak: it reads an input that
+  RK4 and MMF-4a do not. Not run on brain data.
+
 ## 2026-12-03 - `config/fibercup_mmf4s.yml`: the FiberCup setting of MMF-4s
 
 - New config `config/fibercup_mmf4s.yml`, the scored config of the FiberCup phantom for

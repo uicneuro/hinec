@@ -301,6 +301,52 @@ is the share of the steps that coasted on in trusted data (they count in
 again would coast on through white matter until one of those stops, so set
 `coast_max` with it. No effect with `hold: none` or `mode: transport`.
 
+**MMF-4c: following the nearest CSD peak inside the zone (`mmf.follow: csd_peaks`,
+2026-12-04; default `none`).** A coast is blind: in the zone the tract reads no data
+and runs on what its buffer knew before the zone. But where the zone comes from the
+CSD peaks (`mmf.confidence: csd_peaks`: two or more peaks in the voxel) the data inside
+it are not empty. They hold one peak for each bundle, and one of them is the tract's
+own. With `follow: csd_peaks`, at every node of the zone (confidence below `hold_min`,
+no data, or held by `agree_tol`) the tracker looks up the CSD peak nearest the carried
+heading. Where that peak lies within `follow_tol` (radians, default 0.6 = 34 degrees)
+of the heading, the frame is turned onto it by the smallest rotation and the node is
+*guided*. The step from a guided node takes, at its stages in the zone, the curvature
+of the peak field instead of the connection of the buffer: the turn from the heading
+to the nearest peak at the end of the straight step, in the plane of the two (where no
+peak qualifies there, the step keeps the connection of the coast). Where no peak
+qualifies at a node the tract coasts exactly as without the option. The direction
+looked up at a point is the mean, with the trilinear weights, of the nearest peaks of
+the eight voxels around it that lie within the tolerance; it is not used where those
+voxels hold less than half of the weight of the voxels that have a peak at all. The
+peaks that count are those of `mmf.peak_ratio` in tissue voxels, and with
+`tractography.planar` their component across the plane is removed (a peak more than 60
+degrees out of the plane does not count). A guided node stays a node of the zone: it
+is reported as coasted, it does not enter the buffer, the tensor is not read there,
+and where the tract leaves the zone it is re-anchored on the tensor as after any coast
+(with `agree_tol` only where the data agree). A step that takes the curvature of the
+peak field does not count towards `coast_max`, and the `focus` stop of the march is
+not applied at a guided node. `meta.mmf.guided_fraction` is the share of the steps
+that end at a guided node (they count in `coasted_fraction` too), and the trace has
+`guided` per node. The option works with any confidence and with `hold` or `march`,
+and step 2 provisions the peaks from `tractography.csd.*` when the nim has none.
+`follow_tol` has to lie above the scatter of a peak about its fibre and below the
+angle between two peaks of a voxel (`csd.peak_min_sep`, 45 degrees by default), so
+that a tract does not take the peak of the bundle it crosses for its own. MMF-4s
+(`hold: march`) with this option is called **MMF-4c**; `follow` has no effect with
+`hold: none`.
+
+On the circles with a degenerate sector and peaks along the circle (and a radial peak
+in the sector, as a crossing gives), every node of the zone is guided and stays within
+0.0015 voxel of its circle, with CL or the CSD peaks as the confidence (unit test
+`inTheZoneTheTractFollowsTheNearestCsdPeak`). A peak turned by 20 degrees is followed
+with the default tolerance and not with 0.2 rad, and the radial peak alone is not
+followed. Where only part of the eight voxels qualify, the mean is one-sided and lags
+or leads the peak field by up to half a voxel: at the edge of such a sector the coast
+then starts 1.4 degrees off the tangent, and the tract is 0.17 voxel off its circle
+where the march alone stays within 0.10. On the FiberCup phantom MMF-4c makes 45% more
+valid connections than MMF-4s from the same seeds and about as few invalid ones
+("MMF-4c on FiberCup" below); it has not been run on brain data.
+
 **The mask and the FA floor are crossed like the zone** (leaving the volume still
 stops the tract, `outside`; with `mmf.mask_stop` and `mmf.fa_stop`, the defaults
 since 2026-11-27 and 2026-12-01, the half-track is then cut at the mask and at the
@@ -609,6 +655,59 @@ digit with the published Table I (NC / IC / VC / overall: SD_STREAM 80.4 / 1.0 /
 / 1.14, iFOD1 73.4 / 7.7 / 19.0 / 1.10, iFOD2 77.8 / 7.5 / 14.7 / 1.16, PTT 65.6 / 4.9
 / 29.4 / 0.96).
 
+### MMF-4c on FiberCup (`config/fibercup_mmf4c.yml`, 2026-12-04)
+
+MMF-4c is the FiberCup setting of MMF-4s with `mmf.follow: csd_peaks` (`follow_tol` 0.6
+rad): the same confidence, floor, buffer and re-anchor rule, and inside untrusted data
+the tract follows the CSD peak nearest its heading instead of coasting on its buffer.
+The four schemes of a FiberCup test, RK4, MMF-4a, MMF-4s and MMF-4c, were run at one
+commit (de577b1) on 2026-12-04, at 49 seeds per voxel, and scored as in the table
+above. RK4, MMF-4a and MMF-4s repeat their runs of 2026-12-02 and 2026-12-03 point for
+point. MMF-4s and MMF-4c track the same 39 383 seeds, and the two baselines are scored
+on those seeds.
+
+| run | tracts | VB | IB | NC % | IC % | VC % | overall | VC/(VC+IC) % |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|
+| RK4, on the seeds of MMF-4s | 39 383 | 6 | 16 | 62.1 | 20.0 | 17.9 | 1.05 | 47.1 |
+| MMF-4a, on the seeds of MMF-4s | 39 382 | 6 | 25 | 65.0 | 17.8 | 17.2 | 1.07 | 49.2 |
+| MMF-4s, `fibercup_mmf4s` | 39 383 | 7 | 19 | 81.6 | 2.6 | 15.8 | 1.17 | 86.0 |
+| MMF-4c, `fibercup_mmf4c` | 39 383 | 7 | 20 | 74.3 | 2.8 | 22.8 | 1.07 | 89.0 |
+| MMF-4c with `follow_tol` 0.4 | 39 383 | 7 | 23 | 77.8 | 4.1 | 18.0 | 1.13 | 81.4 |
+| MMF-4c with `follow_tol` 0.8 | 39 383 | 7 | 22 | 70.4 | 5.2 | 24.4 | 1.03 | 82.4 |
+
+MMF-4c makes more valid connections than each of the three other schemes (8 992 valid
+tracts against 7 030 for RK4, 6 775 for MMF-4a and 6 221 for MMF-4s) and keeps the
+invalid connections about as low as MMF-4s (1 111 against 1 010, where RK4 and MMF-4a
+make 7 889 and 6 991). Seed by seed against MMF-4s it gains 4 416 valid tracts and loses
+1 645, a net of 2 771, which is 4.5 standard errors taken over groups of neighbouring
+seeds; the tracts without a connection fall by 2 872 (4.7) and the invalid connections
+rise by 101 (0.8). Its overall score is that of MMF-4a and still behind RK4, because
+three of four tracts end without a connection: where RK4 makes an invalid connection,
+MMF-4c makes a valid one from 21.6% of the seeds (MMF-4s 9.2%), an invalid one from
+4.8% (5.1%) and none from 73.6% (85.7%).
+
+The gain is at the crossings. Bundle 2 has 1 547 valid tracts against 290 with MMF-4s
+and none with RK4 and MMF-4a; of the half-tracks that come into the lower X on bundle
+2, 56.6% pass straight against 30.2%. Bundles 3 to 7 have 191, 4 115, 1 620, 674 and
+669 valid tracts against 139, 3 830, 1 004, 352 and 287. Bundle 1, the U at the top,
+loses: 176 against 319 (1.8 standard errors). Its lost tracts end where the U touches
+the horizontal bundle and in its right arm. A reading of this, not tested further:
+where two bundles touch at a small angle the peak nearest the heading can be that of
+the other bundle, and a peak carries no bend, whereas the buffer of MMF-4s keeps the
+bend of the U.
+
+The tolerance: 0.4 rad is worse than 0.6 rad in every rate. 0.8 rad (45.8 degrees) has
+the best overall score, with 626 more valid tracts than 0.6 rad and 938 more invalid
+connections; it lies above the smallest angle between two CSD peaks of a voxel
+(`csd.peak_min_sep`, 45 degrees), and at the lower X 14.1% of the half-tracks on bundle
+2 turn into the other bundle against 3.2% at 0.6 rad. The default stays 0.6 rad.
+
+What MMF-4c reads: 42.3% of all its steps follow a CSD peak, which is 93% of its steps
+in untrusted data (52% of the tissue here). In trusted data it marches the connection
+of the tensor field as MMF-4s does; inside untrusted data its direction comes from the
+CSD peaks. RK4 and MMF-4a read the tensor field only, so the table compares schemes
+with different inputs. MMF-4c has not been run on brain data.
+
 ## Files
 
 - `src/nim_tractography/nim_tractography_mmf.m` — the tracker (seeds, field,
@@ -619,4 +718,5 @@ digit with the published Table I (NC / IC / VC / overall: SD_STREAM 80.4 / 1.0 /
 - `config/fibercup_mmf4s.yml` — the scored config of the FiberCup phantom: MMF-4s with
   the CSD-peak confidence, `hold_min` 0.2, a buffer of 18 nodes and the re-anchor rule at
   0.6 rad
+- `config/fibercup_mmf4c.yml` — the same with `mmf.follow: csd_peaks`: MMF-4c
 - `tests/unit/TestMmfTracker.m`

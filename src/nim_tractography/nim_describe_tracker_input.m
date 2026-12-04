@@ -293,7 +293,7 @@ function [groups, d] = options_dictionary()
     d.mmf_hold_guard     = {'tractography.mmf.hold_guard', 'mmf only: erosion radius of the confidence, voxels'};
     d.mmf_coast_max      = {'tractography.mmf.coast_max', 'mmf only: longest coast, voxels of arc'};
     d.mmf_agree_tol      = {'tractography.mmf.agree_tol', 'mmf only: with hold or march, radians: a tract coming out of the zone is re-anchored only where the data''s axis is within this angle of its heading and coasts on elsewhere (default Inf = always re-anchored)'};
-    d.mmf_follow         = {'tractography.mmf.follow', 'mmf only: with hold or march, what a tract follows in the zone: none (default, it coasts on its buffer) or csd_peaks (the CSD peak nearest its heading, where one lies within follow_tol)'};
+    d.mmf_follow         = {'tractography.mmf.follow', 'mmf only: with hold or march, what a tract follows in the zone: none (default, it coasts on its buffer) or csd_peaks (the CSD peak nearest its heading, where one lies within follow_tol; with march this is MMF-4c)'};
     d.mmf_follow_tol     = {'tractography.mmf.follow_tol', 'mmf only, with follow csd_peaks: radians, the largest angle between the heading and a CSD peak at which the peak is followed (default 0.6)'};
     d.mmf_exit_tol       = {'tractography.mmf.exit_tol', 'mmf only: OBSOLETE since 2026-11-23, ignored (no exit test; was the largest drift, radians, of a tract leaving the zone)'};
     d.mmf_exit_delay     = {'tractography.mmf.exit_delay', 'mmf only: OBSOLETE since 2026-11-23, ignored (no coast beyond the zone; was the arc of coast beyond its edge, voxels)'};

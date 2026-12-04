@@ -173,7 +173,7 @@ The number then lives in `scoring/renauld2023/bundle.txt`, not in `mean_f1` — 
 ladders of [docs/CONVERGENCE.md](../docs/CONVERGENCE.md); it is cited by name in the
 report, so neither it nor `ismrm_wholebrain.yml` is renamed.
 
-### The FiberCup scored config — `fibercup_mmf4s.yml`  (for `run_tractography.sh`)
+### The FiberCup scored configs — `fibercup_mmf4s.yml` and `fibercup_mmf4c.yml`  (for `run_tractography.sh`)
 
 MMF-4s on the FiberCup phantom as adopted on 2026-12-03, the config behind the
 FiberCup numbers of [docs/MMF_TRACTOGRAPHY.md](../docs/MMF_TRACTOGRAPHY.md): the hold
@@ -191,6 +191,21 @@ python3 scripts/fibercup_score.py <run dir>
 Its header gives the `--set` lines of the two baselines of the comparison (RK4 and
 MMF-4a), which run from `fibercup.yml`. These are settings of this phantom; the schema
 defaults (`hold_k` 3, `agree_tol` inf, `confidence` cl) are not changed by it.
+
+`fibercup_mmf4c.yml` is the same config with `mmf.follow: csd_peaks`, which makes it
+**MMF-4c** (2026-12-04): inside untrusted data a tract follows the CSD peak nearest its
+heading, where one lies within `mmf.follow_tol` (0.6 rad, the schema default) of it,
+instead of coasting on its buffer. It gives the same options as `fibercup_mmf4s` with
+`--set mmf.follow=csd_peaks`:
+
+```bash
+./bin/run_tractography.sh fibercup_mmf4c --source data/fibercup/hinec_pipeline/fibercup.mat
+python3 scripts/fibercup_score.py <run dir>
+```
+
+A test of this phantom runs the four schemes side by side, RK4, MMF-4a, MMF-4s and
+MMF-4c, and compares them on the seeds that MMF-4s and MMF-4c track (the seeds in
+trusted data). The schema default of `mmf.follow` stays `none`.
 
 ### Dataset configs — `<dataset>[_variant].yml`  (for `run_hinec.sh`)
 
@@ -310,6 +325,10 @@ tractography:
                              # (default inf: no cap)
     agree_tol: inf           # radians; after a coast, re-anchor only where the data's axis is within
                              # this angle of the heading, and coast on elsewhere (default inf: always re-anchor)
+    follow: none             # inside the zone: none (coast on the buffer, the default) or csd_peaks
+                             # (MMF-4c: follow the CSD peak nearest the heading where one lies within
+                             # follow_tol of it, and coast elsewhere)
+    follow_tol: 0.6          # radians; the largest angle between the heading and a peak that is followed
     # exit_tol: 0.5          # obsolete since 2026-11-23: ignored, there is no exit
                              # test (a tract leaving the zone is always re-anchored)
     seed_trusted: true       # true: with hold or march, a seed in the zone is not tracked

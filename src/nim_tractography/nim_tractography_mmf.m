@@ -120,7 +120,8 @@ function [tracks, meta] = nim_tractography_mmf(nim, options)
 % is finite); a coast longer than mmf.coast_max stops, 'coast' (Inf by default,
 % no cap); a
 % marched coast that reaches the focus of its fan stops, 'focus').
-% With mmf.follow csd_peaks (2026-12-03; default none) a tract in the zone does
+% With mmf.follow csd_peaks (2026-12-03; default none; with 'march' this is MMF-4c,
+% named on 2026-12-04) a tract in the zone does
 % not coast blind where the CSD has a peak along its way: at every node of the
 % zone the frame is turned onto the CSD peak nearest its heading, when that peak
 % lies within mmf.follow_tol of it, and the step from such a node takes the
@@ -571,8 +572,8 @@ if use_hold
             agree_tol, rad2deg(agree_tol));
     end
     if use_follow
-        fprintf('MMF: follow csd_peaks: in the zone a tract follows the CSD peak nearest its heading where one lies within %.3g rad (%.1f deg) of it, and coasts elsewhere; %d of the %d voxels of the zone have a peak that counts\n', ...
-            follow_tol, rad2deg(min(follow_tol, pi / 2)), nnz(zone(:) & any(isfinite(PK(:, :, 1)), 2)), nnz(zone));
+        fprintf('MMF: %sfollow csd_peaks: in the zone a tract follows the CSD peak nearest its heading where one lies within %.3g rad (%.1f deg) of it, and coasts elsewhere; %d of the %d voxels of the zone have a peak that counts\n', ...
+            ifelse(strcmp(hold_mode, 'march'), 'MMF-4c = MMF-4s with ', ''), follow_tol, rad2deg(min(follow_tol, pi / 2)), nnz(zone(:) & any(isfinite(PK(:, :, 1)), 2)), nnz(zone));
     end
         % ifelse(isfinite(exit_tol), sprintf('exit test %.3g rad', exit_tol), 'no exit test'));   % obsolete 2026-11-23
 end

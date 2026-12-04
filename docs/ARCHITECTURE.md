@@ -649,6 +649,9 @@ tractography:
     gradient_delta: 0.001                 # voxels
     hold: none | hold | march             # default march (MMF-4s); hold_min, hold_k, hold_guard,
                                           # coast_max goes with it (exit_tol, exit_delay: obsolete, ignored)
+    follow: none | csd_peaks              # default none; csd_peaks with march is MMF-4c: inside the zone follow
+                                          # the CSD peak nearest the heading within follow_tol (radians), and
+                                          # coast elsewhere
   diagnostics: true|false
 ```
 

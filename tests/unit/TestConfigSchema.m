@@ -213,6 +213,26 @@ classdef TestConfigSchema < matlab.unittest.TestCase
             tc.verifyError(@() load_config_yaml(p), 'load_config_yaml:outOfRange');
         end
 
+        function theFiberCupConfigOfMmf4cIsMmf4sWithFollow(tc)
+            % config/fibercup_mmf4c.yml (2026-12-04) is MMF-4c on the FiberCup phantom:
+            % config/fibercup_mmf4s.yml with mmf.follow csd_peaks and nothing else. It
+            % gives the flat options of fibercup_mmf4s with --set mmf.follow=csd_peaks,
+            % which is how the test of 2026-12-04 ran MMF-4c, with the tolerance of 0.6
+            % rad kept that day. fibercup_mmf4s itself stays MMF-4s (follow none).
+            w = warning('off','all'); cw = onCleanup(@() warning(w));
+            cs = load_config_yaml(fullfile(tc.Root, 'config', 'fibercup_mmf4s.yml'));
+            cc = load_config_yaml(fullfile(tc.Root, 'config', 'fibercup_mmf4c.yml'));
+            os = nim_config_to_options(cs);
+            oc = nim_config_to_options(cc);
+            tc.verifyEqual(os.mmf_follow, 'none');
+            tc.verifyEqual(os.mmf_hold, 'march');
+            tc.verifyEqual(oc.mmf_follow, 'csd_peaks');
+            tc.verifyEqual(oc.mmf_follow_tol, 0.6);
+            tc.verifyEqual(oc.mmf_hold, 'march');
+            ow = nim_config_to_options(nim_config_apply_overrides(cs, {'mmf.follow=csd_peaks'}));
+            tc.verifyEqual(oc, ow, 'fibercup_mmf4c must be fibercup_mmf4s with mmf.follow csd_peaks.');
+        end
+
         function infIsANumberOnlyWhereTheRangeAllowsIt(tc)
             % mmf.exit_tol and mmf.coast_max have the range [0, Inf] and the default Inf
             % (no cap; mmf.exit_tol, obsolete since 2026-11-23, is still read so that
