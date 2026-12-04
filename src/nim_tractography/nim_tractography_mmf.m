@@ -221,12 +221,6 @@ function [tracks, meta] = nim_tractography_mmf(nim, options)
 %                      coming out of the zone is re-anchored only where the
 %                      data's axis is within this angle of its heading, and
 %                      coasts on through the trusted data elsewhere (2026-12-02)
-%   mmf_hold_heading   with mmf_hold, the heading a coast starts from (2026-12-03): 'last'
-%                      (default) = the heading of the last trusted node; 'mean' = the
-%                      mean heading of the trusted nodes of the run that ends there, at
-%                      most mmf_hold_k of them (the buffer); 'carried' = that mean
-%                      transported to the node by the held connection (advanceFrame
-%                      'HoldHeading')
 %   mmf_exit_tol,      obsolete since 2026-11-23, accepted and ignored (a warning
 %   mmf_exit_delay     when finite, resp. nonzero): there is no exit test and no
 %                      coast beyond the zone
@@ -348,10 +342,6 @@ coast_max  = o('mmf_coast_max', Inf);                      % Inf: no cap of the 
 agree_tol  = o('mmf_agree_tol', Inf);                      % Inf: a tract leaving the zone is always re-anchored (tractography.mmf.agree_tol, 2026-12-02)
 if ~(isnumeric(agree_tol) && isscalar(agree_tol) && isreal(agree_tol) && agree_tol >= 0)
     error('mmf:hold', 'nim_tractography_mmf: tractography.mmf.agree_tol must be a number >= 0 (radians; Inf = no test).');
-end
-hold_heading = lower(char(string(o('mmf_hold_heading', 'last'))));   % the heading a coast starts from (tractography.mmf.hold_heading, 2026-12-03)
-if ~any(strcmp(hold_heading, {'last', 'mean', 'carried'}))
-    error('mmf:hold', 'nim_tractography_mmf: tractography.mmf.hold_heading must be last, mean or carried, not ''%s''.', hold_heading);
 end
 % exit_delay = o('mmf_exit_delay', 0);                     % obsolete 2026-11-23: no coast beyond the zone, whatever the value
 if use_hold && o('mmf_exit_delay', 0) ~= 0
@@ -533,7 +523,7 @@ names = [reason_names(), {'zone'}];             % why a seed is skipped: e1_at's
 hold_args = {};
 if use_hold
     hold_args = {'Confidence', @(X) confidence_at(X, fld), 'HoldMin', hold_min, 'HoldK', hold_k, 'HoldCurvature', hold_mode, ...
-                 'CoastMax', round(coast_max / h), 'SeedGrace', seed_grace, 'AgreeTol', agree_tol, 'HoldHeading', hold_heading};   % 'ExitTol', exit_tol, 'ExitDelay', round(exit_delay / h): obsolete 2026-11-23
+                 'CoastMax', round(coast_max / h), 'SeedGrace', seed_grace, 'AgreeTol', agree_tol};   % 'ExitTol', exit_tol, 'ExitDelay', round(exit_delay / h): obsolete 2026-11-23
     fprintf('MMF: %s through degenerate data, %s below %.3g (%.1f%% of the tissue voxels) eroded by %.3g voxel, from %d trusted nodes, %s, %s\n', ...
         ifelse(strcmp(hold_mode, 'hold'), 'MMF-4h holds the connection', 'MMF-4s marches the connection'), ...
         ifelse(strcmp(confidence, 'csd_peaks'), sprintf('confidence csd_peaks (1 for one CSD peak, peak_ratio %g)', peak_ratio), ifelse(strcmp(confidence, 'map'), sprintf('confidence map %s', confidence_file), 'CL')), hold_min, 100 * zone_fraction, hold_guard, hold_k, ...
@@ -542,10 +532,6 @@ if use_hold
     if isfinite(agree_tol)
         fprintf('MMF: agree_tol %.3g rad (%.1f deg): after a coast the tract is re-anchored only where the data''s axis is within that angle of its heading, and coasts on elsewhere\n', ...
             agree_tol, rad2deg(agree_tol));
-    end
-    if ~strcmp(hold_heading, 'last')
-        fprintf('MMF: hold_heading %s: a coast starts from the mean heading of the trusted nodes of the run before it, at most %d of them%s\n', ...
-            hold_heading, hold_k, ifelse(strcmp(hold_heading, 'carried'), ', carried to its first node by the held connection', ''));
     end
         % ifelse(isfinite(exit_tol), sprintf('exit test %.3g rad', exit_tol), 'no exit test'));   % obsolete 2026-11-23
 end
@@ -671,7 +657,7 @@ meta.n_seeds     = n_seeds;
 meta.mmf = struct('order', order, 'mode', mode, 'reanchor_tol', rtol, 'twist', 'zero', 'planar', plane, ...
                   'max_turn_rad', ifelse(angle_off, Inf, maxTurn), 'gradient_delta', delta, 'connection', conn, 'kernel', kernel, ...
                   'hold', hold_mode, 'hold_min', hold_min, 'hold_k', hold_k, 'hold_guard', hold_guard, 'zone_fraction', zone_fraction, ...
-                  'coast_max', coast_max, 'agree_tol', ifelse(use_hold, agree_tol, Inf), 'hold_heading', ifelse(use_hold, hold_heading, 'last'), 'coasted_on_fraction', n_on / max(n_st, 1), 'seed_trusted', seed_trusted, 'seed_grace', ifelse(use_hold, seed_grace, 0), 'mask_stop', mask_stop, 'fa_stop', fa_stop, 'confidence', ifelse(use_hold, confidence, 'none'), 'peak_ratio', peak_ratio, 'confidence_file', ifelse(use_hold && strcmp(confidence, 'map'), confidence_file, ''), ...
+                  'coast_max', coast_max, 'agree_tol', ifelse(use_hold, agree_tol, Inf), 'coasted_on_fraction', n_on / max(n_st, 1), 'seed_trusted', seed_trusted, 'seed_grace', ifelse(use_hold, seed_grace, 0), 'mask_stop', mask_stop, 'fa_stop', fa_stop, 'confidence', ifelse(use_hold, confidence, 'none'), 'peak_ratio', peak_ratio, 'confidence_file', ifelse(use_hold && strcmp(confidence, 'map'), confidence_file, ''), ...
                   'reanchored_fraction', n_re / max(n_st, 1), 'coasted_fraction', n_co / max(n_st, 1), 'seeds_alive', nnz(alive_seed), ...
                   'seeds_skipped', struct('reason', {reshape(names(has), [], 1)}, 'count', {skipped_cnt(has)}));
 tt = term(alive_seed, :); tt = tt(:); tt = tt(~cellfun(@isempty, tt));

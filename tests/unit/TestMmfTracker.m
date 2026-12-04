@@ -1067,57 +1067,6 @@ classdef TestMmfTracker < matlab.unittest.TestCase
             tc.verifyTrue(all(rec.confidence(beyond) >= o.mmf_hold_min));     % in trusted data,
             tc.verifyFalse(any(rec.reanchored(beyond)));                      % never re-anchored
         end
-        function theCoastStartsFromTheMeanHeadingOfTheBuffer(tc)
-            % mmf.hold_heading (2026-12-03). Circles with a degenerate sector, MMF-4s with a
-            % buffer of 18 nodes, 32 seeds at four radii. 'last', the default: the coast
-            % starts from the heading of the last trusted node, on the tangent, and stays
-            % on the circle. 'mean': at the first coasted node the heading is the mean of
-            % the carried e_1 at the 18 trusted nodes before it, which on a circle lags the
-            % tangent by kappa h (K + 1)/2, 5 to 9 degrees here, so the coast leaves the
-            % circle (by 0.7 to 0.8 voxel). 'carried': that mean, carried from the middle of
-            % the run to the node by the connection of the buffer, is the tangent again.
-            [nim, ~, phi] = tc.spiralNim(pi/2);
-            nim = tc.degenerate(nim, phi > deg2rad(60) & phi < deg2rad(80));
-            seed = false(size(nim.FA));
-            seed(sub2ind(size(seed), round(tc.C + (12:3:21)), round(tc.C) * ones(1, 4), 5 * ones(1, 4))) = true;
-            K = 18;
-            o = tc.holdOpts('march'); o.seed_mask = seed; o.seed_density = 8; o.mmf_hold_k = K; o.trace = true; o.trace_max = 0;
-            tc.verifyEqual(o.mmf_hold_heading, 'last', 'the schema default reaches the options');
-            modes = {'last', 'mean', 'carried'}; lag = NaN(32, 3); err = zeros(32, 3); dmean = NaN(32, 3); R = zeros(32, 1);
-            for j = 1:3
-                o.mmf_hold_heading = modes{j};
-                evalc('[T, meta] = nim_tractography_mmf(nim, o);');
-                tc.assertNumElements(T, 32, modes{j});
-                tc.verifyEqual(meta.mmf.hold_heading, modes{j});
-                for k = 1:32
-                    R(k) = hypot(meta.seed_points(k, 1) - tc.C, meta.seed_points(k, 2) - tc.C);
-                    err(k, j) = tc.circleError(T{k}, R(k));
-                    for half = {'forward', 'backward'}
-                        f = meta.trace(k).(half{1}); i = find(f.coasted, 1);
-                        if isempty(i), continue; end                             % the half that does not reach the sector
-                        tc.assertGreaterThan(i, K + 1, modes{j});
-                        tc.assertFalse(any(f.coasted(i-K:i-1)), modes{j});
-                        m = mean(f.dir(i-K:i-1, :), 1); m = m / norm(m);
-                        p = f.pos(i, 1:2) - tc.C; t = [-p(2), p(1), 0] / norm(p);
-                        if t * f.dir(i-1, :).' < 0, t = -t; end                  % the tangent of the circle at the node, along the travel
-                        d = f.dir(i, :);
-                        lag(k, j) = atan2(t(1) * d(2) - t(2) * d(1), d * t.');   % signed angle from the tangent to the heading
-                        dmean(k, j) = norm(d - m);
-                    end
-                end
-            end
-            tc.assertFalse(any(isnan(lag(:))), 'one half of every tract reaches the sector');
-            pred = o.step_size * (K + 1) / 2 ./ R;                               % kappa h (K + 1)/2: 0.087 to 0.155 rad
-            tc.verifyLessThan(max(abs(lag(:, 1))), 1e-3, 'last: on the tangent');
-            tc.verifyLessThan(max(dmean(:, 2)), 1e-10, 'mean: the heading is the mean of the carried e_1 of the buffer');
-            tc.verifyLessThan(max(abs(abs(lag(:, 2)) - pred)), 1e-3, 'mean: it lags the tangent by kappa h (K + 1)/2');
-            tc.verifyLessThan(max(abs(lag(:, 3))), 1e-3, 'carried: on the tangent again');
-            tc.verifyLessThan(max(err(:, 1)), 0.15, 'last stays on the circle');
-            tc.verifyLessThan(max(err(:, 3)), 0.15, 'carried stays on the circle');
-            tc.verifyGreaterThan(min(err(:, 2)), 0.4, 'mean leaves it');
-            o.mmf_hold_heading = 'median';
-            tc.verifyError(@() nim_tractography_mmf(nim, o), 'mmf:hold');
-        end
         function aCoastLongerThanTheCapStops(tc)
             nim = make_synthetic_nim('crossing');
             o = tc.holdOpts('hold'); o.seed_mask = false(size(nim.FA)); o.seed_mask(30, 30, 3) = true;

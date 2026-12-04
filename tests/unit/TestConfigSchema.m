@@ -180,34 +180,6 @@ classdef TestConfigSchema < matlab.unittest.TestCase
             tc.verifyError(@() load_config_yaml(p), 'load_config_yaml:outOfRange');
         end
 
-        function holdHeadingIsLastMeanOrCarried(tc)
-            % mmf.hold_heading (2026-12-03): the heading a coast starts from. last is the
-            % default (no change of behaviour); mean and carried are the other two values,
-            % from a config and with --set, and they reach the flat option.
-            S = nim_config_schema();
-            e = S(strcmp({S.path}, 'tractography.mmf.hold_heading'));
-            tc.assertNumElements(e, 1);
-            tc.verifyEqual(e.default, 'last');
-            p = [tempname '.yml'];  c = onCleanup(@() delete(p));
-            fid = fopen(p,'w'); fprintf(fid, 'tractography:\n  algorithm: mmf\n'); fclose(fid);
-            cfg = load_config_yaml(p);
-            tc.verifyEqual(cfg.tractography.mmf.hold_heading, 'last');
-            o = nim_config_to_options(cfg);
-            tc.verifyEqual(o.mmf_hold_heading, 'last');
-            for v = {'mean', 'carried'}
-                c2 = nim_config_apply_overrides(cfg, {['mmf.hold_heading=' v{1}]});
-                tc.verifyEqual(c2.tractography.mmf.hold_heading, v{1});
-                o2 = nim_config_to_options(c2);
-                tc.verifyEqual(o2.mmf_hold_heading, v{1});
-                fid = fopen(p,'w'); fprintf(fid, 'tractography:\n  algorithm: mmf\n  mmf:\n    hold_heading: %s\n', v{1}); fclose(fid);
-                c3 = load_config_yaml(p);
-                tc.verifyEqual(c3.tractography.mmf.hold_heading, v{1});
-            end
-            tc.verifyError(@() nim_config_apply_overrides(cfg, {'mmf.hold_heading=median'}), 'nim_config_apply_overrides:badValue');
-            fid = fopen(p,'w'); fprintf(fid, 'tractography:\n  mmf:\n    hold_heading: median\n'); fclose(fid);
-            tc.verifyError(@() load_config_yaml(p), 'load_config_yaml:badValue');
-        end
-
         function infIsANumberOnlyWhereTheRangeAllowsIt(tc)
             % mmf.exit_tol and mmf.coast_max have the range [0, Inf] and the default Inf
             % (no cap; mmf.exit_tol, obsolete since 2026-11-23, is still read so that

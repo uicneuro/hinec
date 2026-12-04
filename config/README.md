@@ -310,9 +310,6 @@ tractography:
                              # (default inf: no cap)
     agree_tol: inf           # radians; after a coast, re-anchor only where the data's axis is within
                              # this angle of the heading, and coast on elsewhere (default inf: always re-anchor)
-    hold_heading: last       # the heading a coast starts from: last (the last trusted node's, the default),
-                             # mean (the mean over the buffer) or carried (that mean transported to the
-                             # first node of the coast by the held connection)
     # exit_tol: 0.5          # obsolete since 2026-11-23: ignored, there is no exit
                              # test (a tract leaving the zone is always re-anchored)
     seed_trusted: true       # true: with hold or march, a seed in the zone is not tracked

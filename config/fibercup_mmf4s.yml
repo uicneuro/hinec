@@ -26,8 +26,7 @@
 #                              within 0.6 rad (34 degrees) of the heading
 #
 # These are settings of this phantom. The schema defaults (hold_k 3, agree_tol inf,
-# confidence cl) are unchanged. The three were run once on brain data (ISMRM2015,
-# 2026-12-03, docs/MMF_TRACTOGRAPHY.md): as accurate as the defaults on the same seeds.
+# confidence cl) are unchanged, and none of the three is tested on brain data.
 #
 # The two baselines of the comparison, as they were run on the same nim:
 #   RK4     ./bin/run_tractography.sh fibercup --source <nim> --set termination.fa_min=0.03 \

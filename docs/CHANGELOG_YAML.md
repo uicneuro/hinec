@@ -1,54 +1,5 @@
 # YAML Configuration Changelog
 
-## 2026-12-03 - ISMRM2015 with the FiberCup setting of MMF-4s (no key, no default changed)
-
-- The three settings of `config/fibercup_mmf4s.yml` (`mmf.confidence: csd_peaks` with
-  `mmf.peak_ratio` 0.5, `mmf.hold_k` 18, `mmf.agree_tol` 0.6) were run on ISMRM2015
-  with `config/mmf_dti_march.yml` and `mmf.hold_min` 0.2, beside the schema defaults,
-  MMF-4a and RK4 (HINEC 5a5a535). F1 as run: 0.485 with the three settings, 0.472 with
-  the schema defaults, 0.482 for MMF-4a and 0.417 for RK4; on the 38 398 seeds that
-  both confidences trust 0.471, 0.472, 0.465 and 0.408. The three settings track
-  60 165 of the 74 856 seeds and the schema defaults 41 942.
-- First ISMRM2015 runs with `mmf.fa_stop` (default true since 2026-12-01): MMF-4a and
-  MMF-4s with the schema defaults score what the tracts of 2026-12-01 scored after a
-  cut at the FA floor (F1 0.482 and 0.472; 0.266 and 0.308 without the stop).
-- Table and reading: docs/MMF_TRACTOGRAPHY.md, "The same three settings on ISMRM2015".
-
-## 2026-12-03 - `mmf.hold_heading`: a coast can start from the mean heading of the buffer
-
-- New key `tractography.mmf.hold_heading` (`last`, the default, `mean` or `carried`;
-  flat option `mmf_hold_heading`; advanceFrame `'HoldHeading'`), read by
-  `algorithm: mmf` with `mmf.hold` `hold` or `march`. `last`: a coast starts from the
-  heading of the last trusted node, as before. `mean`: at the first node of a coast
-  the frame is turned, by the smallest rotation, so that its `e1` is the mean of the
-  carried `e1` at the trusted nodes of the run that ends there, at most `mmf.hold_k`
-  of them (a node from before an earlier coast is never counted; a run of fewer than
-  two nodes leaves the heading as it is). `carried`: that mean transported from the
-  middle of the run to the node by the held connection, which removes the lag of the
-  mean on a fibre of constant curvature (`kappa h (K + 1)/2`).
-- No behaviour change by default: with `last` the tracker does what it did. Checked in
-  GNU Octave on 368 seeds of the FiberCup run `k18_ag06_h0_2` of 2026-12-03 (736
-  half-tracks: the same stops, node counts and end points as the run in MATLAB). The
-  connection of the coast, held or marched, is unchanged in all three.
-- Why: on FiberCup (2026-12-03) most of the tracts that RK4 connects wrongly end
-  without a connection in MMF-4s. They end during a coast, at the side wall of the
-  phantom near a crossing. Starting the coast from the mean heading of the buffer
-  instead of the heading of one node, which carries the noise of that node and the
-  bend of the tensor axis just before a crossing, is the remedy that was chosen for a
-  test.
-- Result of that test (FiberCup, 2026-12-03 evening, `config/fibercup_mmf4s.yml`, 49
-  seeds per voxel, 39 383 tracts): no gain. NC, IC, VC and the overall score are
-  81.6%, 2.6%, 15.8% and 1.17 with `last`, 83.5%, 1.6%, 14.9% and 1.19 with `mean`,
-  and 82.5%, 2.0%, 15.5% and 1.18 with `carried`. The mean lags on the two bundles
-  that turn by half a circle (596 valid tracts lost) and gains at the crossings (248
-  gained in the five other bundles); `carried` has neither. The FiberCup setting keeps
-  `last`, and the option stays for experiments.
-- `meta.mmf` gains `hold_heading`, and the log names it when it is not `last`.
-- On ISMRM2015 (2026-12-03, the FiberCup setting of MMF-4s, 60 165 seeds tracked)
-  `mean` has 635 more valid tracts than `last` (30 639 against 30 004, 6 standard
-  errors over blocks of seeds) and F1 0.489 against 0.485: a small gain there, a loss
-  on the phantom. The default stays `last`.
-
 ## 2026-12-03 - `config/fibercup_mmf4s.yml`: the FiberCup setting of MMF-4s
 
 - New config `config/fibercup_mmf4s.yml`, the scored config of the FiberCup phantom for
@@ -87,9 +38,8 @@
   had bent (35 to 37 %).
 - `meta.mmf` gains `agree_tol` and `coasted_on_fraction` (the share of the steps that
   coasted on at a trusted node; they count in `coasted_fraction` too). The log names
-  the tolerance and the share. Run once on brain data (ISMRM2015, 2026-12-03, 0.6 rad
-  with 18 nodes and the CSD peaks: 2.0% of the steps coasted on, scores as with the
-  schema defaults on the same seeds); consider `coast_max` with it there.
+  the tolerance and the share. Not measured on brain data; set `coast_max` with it
+  there.
 
 ## 2026-12-01 - `planar`: tracking in a plane, on for FiberCup
 
