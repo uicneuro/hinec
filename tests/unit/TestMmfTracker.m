@@ -1046,7 +1046,7 @@ classdef TestMmfTracker < matlab.unittest.TestCase
             for scheme = {'hold', 'march'}
                 o = tc.holdOpts(scheme{1}); o.seed_mask = false(size(nim.FA)); o.seed_mask(10, 30, 3) = true;
                 o.seed_density = 8; o.max_arc = 100; o.max_steps = 500; o.angle_thresh = 0;
-                tc.verifyEqual(o.mmf_agree_tol, Inf, 'the schema default (Inf) reaches the options');
+                tc.verifyEqual(o.mmf_agree_tol, Inf, 'the fixture''s Inf (the schema default until 2026-12-04) reaches the options');
                 evalc('[T0, m0] = nim_tractography_mmf(nim, o);');
                 tc.verifyEqual(m0.mmf.agree_tol, Inf, scheme{1});
                 tc.verifyEqual(m0.mmf.coasted_on_fraction, 0, scheme{1});
@@ -1568,9 +1568,10 @@ classdef TestMmfTracker < matlab.unittest.TestCase
         end
         function algorithmMmfAloneIsMMF4s(tc)
             % The schema defaults of tractography.mmf are those of MMF-4s (hold: march,
-            % reanchor_tol 0.2 rad): a config that only selects the algorithm runs it, and a
-            % tracker handed neither option does too. The fixture mmf_dti_4a.yml sets hold: none
-            % and reanchor_tol 0.001 and stays MMF-4a.
+            % reanchor_tol 0.2 rad, and since 2026-12-04 confidence cl, hold_k 18 and
+            % agree_tol 0.6 rad): a config that only selects the algorithm runs it, and a
+            % tracker handed none of these options does too. The fixture mmf_dti_4a.yml sets
+            % hold: none and reanchor_tol 0.001 and stays MMF-4a.
             here = fileparts(mfilename('fullpath'));
             cfgdir = fullfile(fileparts(fileparts(here)), 'config');
             p = [tempname '.yml'];
@@ -1579,17 +1580,26 @@ classdef TestMmfTracker < matlab.unittest.TestCase
             evalc('d = nim_config_to_options(load_config_yaml(p));');
             tc.verifyEqual(d.mmf_hold, 'march');
             tc.verifyEqual(d.mmf_reanchor_tol, 0.2);
+            tc.verifyEqual(d.mmf_confidence, 'cl');
+            tc.verifyEqual(d.mmf_hold_k, 18);
+            tc.verifyEqual(d.mmf_agree_tol, 0.6);
+            tc.verifyEqual(d.mmf_follow, 'none');
             evalc('m = nim_config_to_options(load_config_yaml(fullfile(cfgdir, ''mmf_dti_march.yml'')));');
-            tc.verifyEqual(d.mmf_hold, m.mmf_hold);
-            tc.verifyEqual(d.mmf_reanchor_tol, m.mmf_reanchor_tol);
+            for f = {'mmf_hold', 'mmf_reanchor_tol', 'mmf_confidence', 'mmf_hold_k', 'mmf_agree_tol', 'mmf_follow'}
+                tc.verifyEqual(d.(f{1}), m.(f{1}), f{1});
+            end
             fixdir = fullfile(fileparts(here), 'fixtures');
             evalc('a = nim_config_to_options(load_config_yaml(fullfile(fixdir, ''mmf_dti_4a.yml'')));');
             tc.verifyEqual(a.mmf_hold, 'none');
             tc.verifyEqual(a.mmf_reanchor_tol, 1e-3);
-            o = rmfield(tc.holdOpts('none'), {'mmf_hold', 'mmf_reanchor_tol'});   % the tracker's own defaults
+            o = rmfield(tc.holdOpts('none'), {'mmf_hold', 'mmf_reanchor_tol', 'mmf_confidence', 'mmf_hold_k', 'mmf_agree_tol', 'mmf_follow'});   % the tracker's own defaults
             evalc('[~, meta] = nim_tractography_mmf(tc.Nim, o);');
             tc.verifyEqual(meta.mmf.hold, 'march');
             tc.verifyEqual(meta.mmf.reanchor_tol, 0.2);
+            tc.verifyEqual(meta.mmf.confidence, 'cl');
+            tc.verifyEqual(meta.mmf.hold_k, 18);
+            tc.verifyEqual(meta.mmf.agree_tol, 0.6);
+            tc.verifyEqual(meta.mmf.follow, 'none');
         end
         function thePresetsAreMmfDtiWithTheSchemeOn(tc)
             here = fileparts(mfilename('fullpath'));
@@ -1602,7 +1612,12 @@ classdef TestMmfTracker < matlab.unittest.TestCase
                 tc.verifyEqual(p.mmf_hold, preset{1});
                 tc.verifyEqual(p.mmf_reanchor_tol, 0.2);
                 tc.verifyEqual(p.angle_thresh, 0);                       % the exit test takes the place of angle_max
+                if strcmp(preset{1}, 'march')    % MMF-4s takes the schema defaults of 2026-12-04, which the fixtures pin to 3 and Inf
+                    tc.verifyEqual(p.mmf_hold_k, 18);
+                    tc.verifyEqual(p.mmf_agree_tol, 0.6);
+                end
                 p.mmf_hold = 'none'; p.mmf_reanchor_tol = base.mmf_reanchor_tol; p.angle_thresh = base.angle_thresh;
+                p.mmf_hold_k = base.mmf_hold_k; p.mmf_agree_tol = base.mmf_agree_tol;
                 tc.verifyEqual(p, base);
             end
         end

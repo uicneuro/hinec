@@ -1,5 +1,30 @@
 # YAML Configuration Changelog
 
+## 2026-12-04 - MMF-4s reads the tensor alone: `mmf.hold_k` 18 and `mmf.agree_tol` 0.6 are the defaults; `config/mmf_dti_mmf4c.yml`
+
+- The definitions of 2026-12-04: **MMF-4s** is the march (`hold: march`) through the
+  zone of the tensor CL (`confidence: cl`, `hold_min` 0.2) with a buffer of 18 trusted
+  nodes, re-anchored after a coast only where the tensor axis lies within 0.6 rad of the
+  heading; **MMF-4c** is MMF-4s whose zone and whose direction in the zone come from the
+  CSD peaks (`confidence: csd_peaks`, `follow: csd_peaks`). Only MMF-4c reads the CSD.
+- Schema defaults: `tractography.mmf.hold_k` 3 -> **18**, `tractography.mmf.agree_tol`
+  `Inf` -> **0.6** (radians, 34 degrees). The tracker's own fallbacks follow
+  (`nim_tractography_mmf`); `advanceFrame` keeps its own defaults (`'HoldK'` 3,
+  `'AgreeTol'` `Inf`). `confidence` stays `cl`, `hold_min` 0.2, `follow` `none`. So
+  `algorithm: mmf` alone and `config/mmf_dti_march.yml` run MMF-4s as defined.
+- What changes: a config that sets neither key now runs with 18 nodes and the rule at
+  0.6 rad. With `hold: none` (MMF-4a) and with `algorithm: hinec` (RK4) nothing changes,
+  since neither reads the two keys. `config/fibercup_mmf4s.yml` and
+  `config/fibercup_mmf4c.yml` set both and give the same options as before. To run the
+  scheme as it was until 2026-12-03: `--set mmf.hold_k=3 --set mmf.agree_tol=inf`.
+- New config `config/mmf_dti_mmf4c.yml`: MMF-4c on brain data, `config/mmf_dti_march.yml`
+  with `mmf.confidence: csd_peaks`, `mmf.peak_ratio` 0.5 and `mmf.follow: csd_peaks`
+  (unit test `theMmf4cPresetIsMmfDtiMarchWithTheCsdPeaks`).
+- The log names MMF-4c only when the zone is that of the CSD peaks too. The test
+  fixtures `mmf_dti_4a.yml` and `mmf_dti_4h.yml` pin `hold_k` 3 and `agree_tol` inf, the
+  values the tests of the tracker were written for; `theDefaultsOfMmfAreMmf4s` checks
+  the new defaults.
+
 ## 2026-12-04 - `mmf.follow`: MMF-4c, in the zone a tract follows the nearest CSD peak; `config/fibercup_mmf4c.yml`
 
 - New keys `tractography.mmf.follow` (`none`, the default, or `csd_peaks`; flat option

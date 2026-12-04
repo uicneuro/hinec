@@ -1,9 +1,11 @@
 # fibercup_mmf4c — MMF-4c on the FiberCup phantom, adopted on 2026-12-04.
 #
-# MMF-4c is MMF-4s with mmf.follow csd_peaks: inside untrusted data a tract follows the
-# CSD peak nearest its heading, where one lies within mmf.follow_tol of it, instead of
-# coasting on its buffer. This file is config/fibercup_mmf4s.yml (the FiberCup setting
-# of MMF-4s of 2026-12-03) with that key. It gives the same flat options as
+# MMF-4c is MMF-4s whose zone and whose direction in the zone come from the CSD peaks
+# (mmf.confidence csd_peaks and mmf.follow csd_peaks): inside untrusted data a tract
+# follows the CSD peak nearest its heading, where one lies within mmf.follow_tol of it,
+# instead of coasting on its buffer. This file is config/fibercup_mmf4s.yml (the FiberCup
+# setting of MMF-4s of 2026-12-03, which reads the CSD peaks for its zone) with
+# mmf.follow csd_peaks. It gives the same flat options as
 #
 #   ./bin/run_tractography.sh fibercup_mmf4s --source <nim> --set mmf.follow=csd_peaks
 #
@@ -24,8 +26,8 @@
 # (this one). MMF-4s and MMF-4c track only the seeds in trusted data, so the four are
 # compared on those seeds.
 #
-# These are settings of this phantom. The schema defaults (follow none, hold_k 3,
-# agree_tol inf, confidence cl) are unchanged, and none of them is tested on brain data.
+# These are settings of this phantom. On brain data MMF-4c is config/mmf_dti_mmf4c.yml
+# (the schema defaults of MMF-4s with the CSD peaks for the zone and the direction in it).
 #
 # Canonical nested schema. Only non-default values appear here, and the keys the
 # decision names; everything else comes from nim_config_schema defaults.

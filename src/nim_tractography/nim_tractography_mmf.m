@@ -120,8 +120,8 @@ function [tracks, meta] = nim_tractography_mmf(nim, options)
 % is finite); a coast longer than mmf.coast_max stops, 'coast' (Inf by default,
 % no cap); a
 % marched coast that reaches the focus of its fan stops, 'focus').
-% With mmf.follow csd_peaks (2026-12-03; default none; with 'march' this is MMF-4c,
-% named on 2026-12-04) a tract in the zone does
+% With mmf.follow csd_peaks (2026-12-03; default none; with 'march' and mmf.confidence
+% csd_peaks this is MMF-4c, named on 2026-12-04) a tract in the zone does
 % not coast blind where the CSD has a peak along its way: at every node of the
 % zone the frame is turned onto the CSD peak nearest its heading, when that peak
 % lies within mmf.follow_tol of it, and the step from such a node takes the
@@ -130,7 +130,7 @@ function [tracks, meta] = nim_tractography_mmf(nim, options)
 % qualifies the tract coasts as before. The node
 % stays a node of the zone (coasted, not in the buffer, the tensor not read);
 % meta.mmf.guided_fraction is the share of the steps that end at such a node. With
-% mmf.agree_tol (2026-12-02; default Inf = off) a tract coming out of the zone is
+% mmf.agree_tol (2026-12-02; default 0.6 rad since 2026-12-04, Inf = off) a tract coming out of the zone is
 % re-anchored only where the data's axis is within that angle of its heading
 % (advanceFrame 'AgreeTol'): where it is not, the coast goes on through the
 % trusted data, unread, until a trusted node where they agree. The tensor axis
@@ -227,7 +227,7 @@ function [tracks, meta] = nim_tractography_mmf(nim, options)
 %   mmf_hold_min, mmf_hold_k, mmf_hold_guard,
 %   mmf_coast_max      the confidence floor, the buffer, the erosion radius and the
 %                      longest coast (default Inf: no cap)
-%   mmf_agree_tol      with mmf_hold, radians (default Inf = no test): a tract
+%   mmf_agree_tol      with mmf_hold, radians (default 0.6 since 2026-12-04; Inf = no test): a tract
 %                      coming out of the zone is re-anchored only where the
 %                      data's axis is within this angle of its heading, and
 %                      coasts on through the trusted data elsewhere (2026-12-02)
@@ -351,13 +351,13 @@ if use_hold && isfinite(o('mmf_exit_tol', Inf))
     warning('mmf:obsoleteExitTol', ['nim_tractography_mmf: tractography.mmf.exit_tol (%g) is obsolete since 2026-11-23 ' ...
             'and ignored: a tract leaving the zone is always re-anchored.'], o('mmf_exit_tol', Inf));
 end
-hold_k     = o('mmf_hold_k', 3);
+hold_k     = o('mmf_hold_k', 18);                         % the schema default (tractography.mmf.hold_k; 3 until 2026-12-04)
 if use_hold && (hold_k < 1 || hold_k ~= round(hold_k))
     error('mmf:hold', 'nim_tractography_mmf: tractography.mmf.hold_k must be a positive integer, not %g.', hold_k);
 end
 hold_guard = o('mmf_hold_guard', 0.5);
 coast_max  = o('mmf_coast_max', Inf);                      % Inf: no cap of the coast
-agree_tol  = o('mmf_agree_tol', Inf);                      % Inf: a tract leaving the zone is always re-anchored (tractography.mmf.agree_tol, 2026-12-02)
+agree_tol  = o('mmf_agree_tol', 0.6);                      % the schema default (tractography.mmf.agree_tol, 2026-12-02; Inf until 2026-12-04 = a tract leaving the zone is always re-anchored)
 if ~(isnumeric(agree_tol) && isscalar(agree_tol) && isreal(agree_tol) && agree_tol >= 0)
     error('mmf:hold', 'nim_tractography_mmf: tractography.mmf.agree_tol must be a number >= 0 (radians; Inf = no test).');
 end
@@ -573,7 +573,7 @@ if use_hold
     end
     if use_follow
         fprintf('MMF: %sfollow csd_peaks: in the zone a tract follows the CSD peak nearest its heading where one lies within %.3g rad (%.1f deg) of it, and coasts elsewhere; %d of the %d voxels of the zone have a peak that counts\n', ...
-            ifelse(strcmp(hold_mode, 'march'), 'MMF-4c = MMF-4s with ', ''), follow_tol, rad2deg(min(follow_tol, pi / 2)), nnz(zone(:) & any(isfinite(PK(:, :, 1)), 2)), nnz(zone));
+            ifelse(strcmp(hold_mode, 'march') && strcmp(confidence, 'csd_peaks'), 'MMF-4c = MMF-4s with confidence csd_peaks and ', ''), follow_tol, rad2deg(min(follow_tol, pi / 2)), nnz(zone(:) & any(isfinite(PK(:, :, 1)), 2)), nnz(zone));
     end
         % ifelse(isfinite(exit_tol), sprintf('exit test %.3g rad', exit_tol), 'no exit test'));   % obsolete 2026-11-23
 end

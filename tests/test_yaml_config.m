@@ -56,6 +56,7 @@ presets = {
     'config/hinec_dti.yml',     'HINEC DTI';
     'config/hinec_csd.yml',     'HINEC CSD';
     'config/mmf_dti_march.yml', 'MMF-4s DTI';
+    'config/mmf_dti_mmf4c.yml', 'MMF-4c DTI';
     'config/standard_dti.yml',  'Standard FACT';
     'config/irontract.yml',     'IronTract';
     'config/ismrm2015.yml',     'ISMRM-2015'

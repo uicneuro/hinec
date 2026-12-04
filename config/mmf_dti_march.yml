@@ -8,6 +8,12 @@
 # connection, exact on circles, logarithmic spirals and rays, and turning the curvature
 # by the torsion on a helix. See docs/MMF_TRACTOGRAPHY.md.
 #
+# Since 2026-12-04 the schema defaults make this MMF-4s as defined that day, which reads
+# the tensor alone: the zone is where the tensor CL is below 0.2 (mmf.confidence cl,
+# mmf.hold_min 0.2), the buffer holds 18 trusted nodes (mmf.hold_k), and a tract coming
+# out of the zone is re-anchored only where the tensor axis lies within 0.6 rad of its
+# heading (mmf.agree_tol). MMF-4c, which reads the CSD peaks, is config/mmf_dti_mmf4c.yml.
+#
 # ./bin/run_tractography.sh mmf_dti_march --score
 #
 # Canonical nested schema. Only non-default values appear here;

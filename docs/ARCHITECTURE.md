@@ -60,6 +60,7 @@ hinec/
 │   ├── hinec_dti_fast.yml          #   RK2, quick screening
 │   ├── hinec_dti_euler.yml         #   Euler, lowest-order comparison point
 │   ├── mmf_dti_march.yml           #   Moving frames tractography (MMF-4s), DTI field
+│   ├── mmf_dti_mmf4c.yml           #   MMF-4c: MMF-4s with the CSD peaks for its zone and direction
 │   ├── ismrm2015.yml               #   ISMRM 2015 challenge dataset
 │   ├── irontract.yml               #   IronTract challenge dataset
 │   └── reference.yml               #   Convergence-ladder template
@@ -647,9 +648,10 @@ tractography:
     mode: transport | reanchor | adaptive # default adaptive
     reanchor_tol: 0.2                     # radians
     gradient_delta: 0.001                 # voxels
-    hold: none | hold | march             # default march (MMF-4s); hold_min, hold_k, hold_guard,
+    hold: none | hold | march             # default march (MMF-4s: confidence cl, hold_k 18, agree_tol 0.6
+                                          # since 2026-12-04); hold_min, hold_k, hold_guard, agree_tol,
                                           # coast_max goes with it (exit_tol, exit_delay: obsolete, ignored)
-    follow: none | csd_peaks              # default none; csd_peaks with march is MMF-4c: inside the zone follow
+    follow: none | csd_peaks              # default none; csd_peaks with march and confidence csd_peaks is MMF-4c: inside the zone follow
                                           # the CSD peak nearest the heading within follow_tol (radians), and
                                           # coast elsewhere
   diagnostics: true|false
@@ -690,6 +692,7 @@ Configs come in two families, and the family determines which launcher consumes 
 | `hinec_dti_fast.yml` | tracker | hinec | dti | rk2 | trilinear | 0.3 |
 | `hinec_dti_euler.yml` | tracker | hinec | dti | euler | trilinear | 0.5 |
 | `mmf_dti_march.yml` | tracker | mmf | dti | rk4 (CF4) | spline | 0.2 |
+| `mmf_dti_mmf4c.yml` | tracker | mmf | dti (CSD peaks in the zone) | rk4 (CF4) | spline | 0.2 |
 | `ismrm2015.yml` | dataset | hinec | dti | rkf45 | trilinear | 0.2 |
 | `irontract.yml` | dataset | hinec | dti | rkf45 | trilinear | 0.2 |
 | `hinec_default.yml` | fallback | hinec | dti | rk4 | cubic | 0.2 |

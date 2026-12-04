@@ -184,6 +184,18 @@ config that only selects `algorithm: mmf` runs MMF-4s, with whatever `angle_max`
 (`mmf.hold` also accepts `none`, no coasting, and `hold`, the connection held constant
 along the coast. They are not presented here.)
 
+**The definitions of 2026-12-04.** MMF-4s reads the tensor alone: its zone is where the
+tensor CL is below `hold_min` 0.2 (`confidence: cl`), its buffer holds 18 trusted nodes
+(`hold_k` 18), and a tract coming out of the zone is re-anchored only where the tensor
+axis lies within 0.6 rad of its heading (`agree_tol` 0.6, [below](#agree)). These are
+the schema defaults since that day (`hold_k` was 3 and `agree_tol` `Inf` until then),
+so `algorithm: mmf` alone and `config/mmf_dti_march.yml` run MMF-4s. Only **MMF-4c**
+reads the CSD peaks, for its zone (`confidence: csd_peaks`) and for its direction in
+the crossings (`follow: csd_peaks`, [below](#follow)): `config/mmf_dti_mmf4c.yml` on
+brain data, `config/fibercup_mmf4c.yml` on the FiberCup phantom. `advanceFrame` keeps
+its own defaults (`'HoldK'` 3, `'AgreeTol'` `Inf`), and the fixtures of the tests of the
+tracker pin those two values.
+
 The confidence is the linear shape `CL = (l1 - l2)/l1` of the voxel
 tensors (`nim.eval`), interpolated linearly and eroded by `hold_guard` voxels (the
 minimum over the point and 14 points at that distance); a point is in the zone
@@ -278,8 +290,8 @@ marched coast whose fan closes to a tenth of its cross-section, the density ten
 times the ring's (`focus`). `angle_max`, when it is active, applies to the coast's
 own rotation.
 
-**Re-anchoring only where the data agree (`mmf.agree_tol`, 2026-12-02; default `Inf` =
-off).** A trusted node need not carry the tract's own bundle. In the lower crossing of
+<a id="agree"></a>**Re-anchoring only where the data agree (`mmf.agree_tol`, 2026-12-02;
+default 0.6 rad since 2026-12-04, `Inf` = off).** A trusted node need not carry the tract's own bundle. In the lower crossing of
 the FiberCup phantom, 14 of the 48 voxels of the exact crossing region have one CSD
 peak, so they are trusted with `mmf.confidence: csd_peaks`, and in 12 of them the
 tensor axis lies along bundles 5 to 7. A tract of bundle 2 that was re-anchored there
@@ -301,8 +313,8 @@ is the share of the steps that coasted on in trusted data (they count in
 again would coast on through white matter until one of those stops, so set
 `coast_max` with it. No effect with `hold: none` or `mode: transport`.
 
-**MMF-4c: following the nearest CSD peak inside the zone (`mmf.follow: csd_peaks`,
-2026-12-04; default `none`).** A coast is blind: in the zone the tract reads no data
+<a id="follow"></a>**MMF-4c: following the nearest CSD peak inside the zone (`mmf.follow:
+csd_peaks`, 2026-12-04; default `none`).** A coast is blind: in the zone the tract reads no data
 and runs on what its buffer knew before the zone. But where the zone comes from the
 CSD peaks (`mmf.confidence: csd_peaks`: two or more peaks in the voxel) the data inside
 it are not empty. They hold one peak for each bundle, and one of them is the tract's
@@ -332,8 +344,9 @@ and step 2 provisions the peaks from `tractography.csd.*` when the nim has none.
 `follow_tol` has to lie above the scatter of a peak about its fibre and below the
 angle between two peaks of a voxel (`csd.peak_min_sep`, 45 degrees by default), so
 that a tract does not take the peak of the bundle it crosses for its own. MMF-4s
-(`hold: march`) with this option is called **MMF-4c**; `follow` has no effect with
-`hold: none`.
+(`hold: march`) with this option and the zone of the CSD peaks (`confidence:
+csd_peaks`) is called **MMF-4c** (`config/mmf_dti_mmf4c.yml`); `follow` has no effect
+with `hold: none`.
 
 On the circles with a degenerate sector and peaks along the circle (and a radial peak
 in the sector, as a crossing gives), every node of the zone is guided and stays within
@@ -613,9 +626,10 @@ peaks (`mmf.confidence: csd_peaks`, `mmf.peak_ratio` 0.5), the floor `mmf.hold_m
 1/6 voxel) and the re-anchor rule at 0.6 rad (`mmf.agree_tol` 0.6, 34 degrees). The
 run tracks in the plane of the phantom (`planar: xy`), stops at the mask and at the FA
 floor (`termination.fa_min` 0.03), removes no short tract and seeds 49 points per
-voxel (100 499 seeds). These are settings of this phantom: the schema defaults
-(`hold_k` 3, `agree_tol` `Inf`, `confidence` `cl`) are unchanged, and none of the
-three is tested on brain data. `hold_min` 0.2 is the one floor kept since 2026-12-03;
+voxel (100 499 seeds). These are settings of this phantom. Since 2026-12-04 the buffer
+of 18 nodes and the rule at 0.6 rad are the schema defaults of MMF-4s, whose zone is
+that of the tensor CL; this config keeps the CSD-peak zone of the FiberCup tests, on
+which its scores were measured. `hold_min` 0.2 is the one floor kept since 2026-12-03;
 0.1 was run beside it until then.
 
 The rows below are scores of `scripts/fibercup_score.py` (the connectivity protocol of
@@ -714,7 +728,9 @@ with different inputs. MMF-4c has not been run on brain data.
   connection handles, termination, metadata)
 - `src/nim_tractography/advanceFrame.m` — the scheme
 - `config/mmf_dti_march.yml` — tracker config: `algorithm: mmf`, CF4, spline kernel,
-  MMF-4s
+  MMF-4s (the schema defaults: the zone of the tensor CL, 18 nodes, the rule at 0.6 rad)
+- `config/mmf_dti_mmf4c.yml` — the same with the zone and the direction in it from the
+  CSD peaks: MMF-4c on brain data
 - `config/fibercup_mmf4s.yml` — the scored config of the FiberCup phantom: MMF-4s with
   the CSD-peak confidence, `hold_min` 0.2, a buffer of 18 nodes and the re-anchor rule at
   0.6 rad

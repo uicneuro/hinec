@@ -25,8 +25,11 @@
 #   mmf.agree_tol 0.6          after a coast, re-anchor only where the tensor axis is
 #                              within 0.6 rad (34 degrees) of the heading
 #
-# These are settings of this phantom. The schema defaults (hold_k 3, agree_tol inf,
-# confidence cl) are unchanged, and none of the three is tested on brain data.
+# These are settings of this phantom. Since 2026-12-04 the schema defaults are those of
+# MMF-4s as defined that day (confidence cl, hold_k 18, agree_tol 0.6), and this config
+# differs from them in the confidence: by that definition MMF-4s reads the tensor alone,
+# while this config keeps the CSD-peak zone of the FiberCup tests of 2026-12-02 to
+# 2026-12-04, on which its scores were measured (docs/MMF_TRACTOGRAPHY.md).
 #
 # The two baselines of the comparison, as they were run on the same nim:
 #   RK4     ./bin/run_tractography.sh fibercup --source <nim> --set termination.fa_min=0.03 \
