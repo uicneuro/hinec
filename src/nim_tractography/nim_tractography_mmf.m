@@ -119,7 +119,16 @@ function [tracks, meta] = nim_tractography_mmf(nim, options)
 % the key is accepted and ignored, with the warning mmf:obsoleteExitTol when it
 % is finite); a coast longer than mmf.coast_max stops, 'coast' (Inf by default,
 % no cap); a
-% marched coast that reaches the focus of its fan stops, 'focus'). With
+% marched coast that reaches the focus of its fan stops, 'focus').
+% With mmf.follow csd_peaks (2026-12-03; default none) a tract in the zone does
+% not coast blind where the CSD has a peak along its way: at every node of the
+% zone the frame is turned onto the CSD peak nearest its heading, when that peak
+% lies within mmf.follow_tol of it, and the step from such a node takes the
+% curvature of the peak field instead of the buffer's, where a peak qualifies at
+% the end of the step too (advanceFrame 'Guide', peak_guide_at); where no peak
+% qualifies the tract coasts as before. The node
+% stays a node of the zone (coasted, not in the buffer, the tensor not read);
+% meta.mmf.guided_fraction is the share of the steps that end at such a node. With
 % mmf.agree_tol (2026-12-02; default Inf = off) a tract coming out of the zone is
 % re-anchored only where the data's axis is within that angle of its heading
 % (advanceFrame 'AgreeTol'): where it is not, the coast goes on through the
@@ -221,6 +230,12 @@ function [tracks, meta] = nim_tractography_mmf(nim, options)
 %                      coming out of the zone is re-anchored only where the
 %                      data's axis is within this angle of its heading, and
 %                      coasts on through the trusted data elsewhere (2026-12-02)
+%   mmf_follow         with mmf_hold, 'none' (default) | 'csd_peaks' (2026-12-03): in the
+%                      zone the tract follows the CSD peak nearest its heading where
+%                      one lies within mmf_follow_tol (radians, default 0.6) of it,
+%                      and coasts elsewhere (advanceFrame 'Guide', 'GuideTol'); needs
+%                      nim.peaks, nim.npeaks and nim.peak_w; the peaks that count are
+%                      those of mmf_peak_ratio
 %   mmf_exit_tol,      obsolete since 2026-11-23, accepted and ignored (a warning
 %   mmf_exit_delay     when finite, resp. nonzero): there is no exit test and no
 %                      coast beyond the zone
@@ -267,7 +282,9 @@ function [tracks, meta] = nim_tractography_mmf(nim, options)
 %           coasted_fraction of the steps, coasted_on_fraction (the share of
 %           the steps that end at a trusted node where the coast went on
 %           because the data disagreed with the heading, mmf.agree_tol; they
-%           count in coasted_fraction too), seeds_alive, and seeds_skipped
+%           count in coasted_fraction too), guided_fraction (the share of the
+%           steps that end at a node of the zone where the tract follows a CSD
+%           peak, mmf.follow; they count in coasted_fraction too), seeds_alive, and seeds_skipped
 %           (reason/count of the seeds outside
 %           the volume or the mask, below the FA floor or without a direction,
 %           and with mmf.hold and mmf.seed_trusted of those in the zone, 'zone');
@@ -276,8 +293,8 @@ function [tracks, meta] = nim_tractography_mmf(nim, options)
 %           fa (interpolated), h, chord, turn (degrees: the rotation of the
 %           step starting at the node), flip (always false: the gauge absorbs
 %           the sign flips), n_steps, termination - plus drift (angle to the
-%           data's e1), reanchored, kappa, s (arc length), coasted and
-%           confidence (NaN without mmf.hold); nim_track_diagnose reads them.
+%           data's e1), reanchored, kappa, s (arc length), coasted, guided
+%           (mmf.follow) and confidence (NaN without mmf.hold); nim_track_diagnose reads them.
 %           A skipped seed has a zero-step record with its reason.
 %
 % Requires advanceFrame.m, nim_seed_offsets.m, nim_angle_limit.m.
@@ -343,6 +360,15 @@ agree_tol  = o('mmf_agree_tol', Inf);                      % Inf: a tract leavin
 if ~(isnumeric(agree_tol) && isscalar(agree_tol) && isreal(agree_tol) && agree_tol >= 0)
     error('mmf:hold', 'nim_tractography_mmf: tractography.mmf.agree_tol must be a number >= 0 (radians; Inf = no test).');
 end
+follow = lower(char(string(o('mmf_follow', 'none'))));     % what a tract follows in the zone (tractography.mmf.follow, 2026-12-03)
+if ~any(strcmp(follow, {'none', 'csd_peaks'}))
+    error('mmf:follow', 'nim_tractography_mmf: tractography.mmf.follow must be none or csd_peaks, not ''%s''.', follow);
+end
+follow_tol = o('mmf_follow_tol', 0.6);                     % the schema default (tractography.mmf.follow_tol)
+if ~(isnumeric(follow_tol) && isscalar(follow_tol) && isreal(follow_tol) && follow_tol >= 0)
+    error('mmf:follow', 'nim_tractography_mmf: tractography.mmf.follow_tol must be a number >= 0 (radians).');
+end
+use_follow = use_hold && strcmp(follow, 'csd_peaks');
 % exit_delay = o('mmf_exit_delay', 0);                     % obsolete 2026-11-23: no coast beyond the zone, whatever the value
 if use_hold && o('mmf_exit_delay', 0) ~= 0
     warning('mmf:obsoleteExitDelay', ['nim_tractography_mmf: tractography.mmf.exit_delay (%g) is obsolete since 2026-11-23 ' ...
@@ -365,6 +391,10 @@ if ~(isnumeric(peak_ratio) && isscalar(peak_ratio) && isreal(peak_ratio) && peak
 end
 if use_hold && strcmp(confidence, 'csd_peaks') && ~(isfield(nim, 'npeaks') && ~isempty(nim.npeaks) && isfield(nim, 'peak_w'))
     error('mmf:confidence', ['nim_tractography_mmf: mmf.confidence csd_peaks needs the CSD peaks nim.npeaks and nim.peak_w ' ...
+          '(provisioned by nim_field from tractography.csd.*).']);
+end
+if use_follow && ~(isfield(nim, 'peaks') && ~isempty(nim.peaks) && isfield(nim, 'npeaks') && ~isempty(nim.npeaks) && isfield(nim, 'peak_w'))
+    error('mmf:follow', ['nim_tractography_mmf: mmf.follow csd_peaks needs the CSD peaks nim.peaks, nim.npeaks and nim.peak_w ' ...
           '(provisioned by nim_field from tractography.csd.*).']);
 end
 seed_grace   = o('mmf_seed_grace', 0);                  % the schema default (tractography.mmf.seed_grace; 0.25 on 2026-11-25 only)
@@ -409,9 +439,12 @@ end
 % 'upsample' does to the field. NaN where there is no data: a tensor that was not fitted (eval
 % [0 0 0] at the mask edge), a voxel outside the mask or below the FA floor, whose tensor the
 % tract never reads.
-CLI = []; TSI = []; probes = zeros(0, 3);
+CLI = []; TSI = []; probes = zeros(0, 3); PK = [];
 if use_hold
     L  = sort(double(nim.eval), 4, 'descend');
+    if use_follow                                  % mmf.follow csd_peaks (2026-12-03): the peaks of the tissue voxels a tract may follow
+        PK = peak_table(nim, peak_ratio, L(:, :, :, 1) > 0 & prop & double(nim.FA) >= termination_fa, normal);
+    end
     if strcmp(confidence, 'csd_peaks')             % mmf.confidence csd_peaks (2026-11-27): 1 for one peak, 0 for two or more
         CL = csd_peak_confidence(nim, peak_ratio);
     elseif strcmp(confidence, 'map')               % mmf.confidence map (2026-11-27): a given volume, e.g. an oracle crossing map
@@ -513,7 +546,8 @@ fprintf('MMF: moving frames tractography (advanceFrame), order %d, mode %s%s, %s
 % loops, and nested functions would share this workspace).
 fld = struct('DI', {DI}, 'FAI', FAI, 'prop', prop, 'dims', dims, 'fa_min', termination_fa, 'delta', delta, ...
              'angle_off', angle_off, 'conn', conn, 'TI', {TI}, 'axes', conn_axes, ...
-             'CLI', CLI, 'TSI', TSI, 'probes', probes, 'hold_min', ifelse(use_hold, hold_min, -Inf));
+             'CLI', CLI, 'TSI', TSI, 'probes', probes, 'hold_min', ifelse(use_hold, hold_min, -Inf), ...
+             'PK', PK, 'follow_tol', follow_tol);
 fprintf('MMF: connection %s (%s)\n', conn, ifelse(strcmp(conn, 'nodal'), ...
     'computed at the voxel nodes, interpolated', sprintf('central difference %.2g voxel of the interpolated field', delta)));
 if ~isempty(normal)
@@ -524,6 +558,9 @@ hold_args = {};
 if use_hold
     hold_args = {'Confidence', @(X) confidence_at(X, fld), 'HoldMin', hold_min, 'HoldK', hold_k, 'HoldCurvature', hold_mode, ...
                  'CoastMax', round(coast_max / h), 'SeedGrace', seed_grace, 'AgreeTol', agree_tol};   % 'ExitTol', exit_tol, 'ExitDelay', round(exit_delay / h): obsolete 2026-11-23
+    if use_follow
+        hold_args = [hold_args, {'Guide', @(X, V) peak_guide_at(X, V, fld), 'GuideTol', follow_tol}];
+    end
     fprintf('MMF: %s through degenerate data, %s below %.3g (%.1f%% of the tissue voxels) eroded by %.3g voxel, from %d trusted nodes, %s, %s\n', ...
         ifelse(strcmp(hold_mode, 'hold'), 'MMF-4h holds the connection', 'MMF-4s marches the connection'), ...
         ifelse(strcmp(confidence, 'csd_peaks'), sprintf('confidence csd_peaks (1 for one CSD peak, peak_ratio %g)', peak_ratio), ifelse(strcmp(confidence, 'map'), sprintf('confidence map %s', confidence_file), 'CL')), hold_min, 100 * zone_fraction, hold_guard, hold_k, ...
@@ -532,6 +569,10 @@ if use_hold
     if isfinite(agree_tol)
         fprintf('MMF: agree_tol %.3g rad (%.1f deg): after a coast the tract is re-anchored only where the data''s axis is within that angle of its heading, and coasts on elsewhere\n', ...
             agree_tol, rad2deg(agree_tol));
+    end
+    if use_follow
+        fprintf('MMF: follow csd_peaks: in the zone a tract follows the CSD peak nearest its heading where one lies within %.3g rad (%.1f deg) of it, and coasts elsewhere; %d of the %d voxels of the zone have a peak that counts\n', ...
+            follow_tol, rad2deg(min(follow_tol, pi / 2)), nnz(zone(:) & any(isfinite(PK(:, :, 1)), 2)), nnz(zone));
     end
         % ifelse(isfinite(exit_tol), sprintf('exit test %.3g rad', exit_tol), 'no exit test'));   % obsolete 2026-11-23
 end
@@ -578,6 +619,7 @@ half  = cell(n_seeds, 2);                       % forward, backward halves (seed
 term  = cell(n_seeds, 2);                       % termination reason per half
 trace_fwd = cell(n_seeds, 1); trace_bwd = cell(n_seeds, 1);
 n_re = 0; n_st = 0; n_co = 0; n_on = 0;         % re-anchored steps / steps / coasted steps / steps coasted on at a trusted node (mmf.agree_tol)
+n_gu = 0;                                       % steps that end at a node of the zone where the tract follows a CSD peak (mmf.follow)
 chunk = 4000;
 progress = nim_tracking_progress('MMF', numel(live));
 t0 = tic;
@@ -624,6 +666,7 @@ for c0 = 1:chunk:numel(live)
             if use_hold && isfinite(agree_tol)   % coasted with a trusted confidence: the data disagreed with the heading
                 n_on = n_on + nnz(info.coasted{q}(2:size(P, 1)) & info.confidence{q}(2:size(P, 1)) >= hold_min);
             end
+            if use_follow, n_gu = n_gu + nnz(info.guided{q}(2:size(P, 1))); end
             if do_trace(k)
                 rec = trace_record(P, fr{q}, info, q, h, term{k, dirn}, dirnames{dirn}, fld);
                 if dirn == 1, trace_fwd{k} = rec; else, trace_bwd{k} = rec; end
@@ -657,7 +700,7 @@ meta.n_seeds     = n_seeds;
 meta.mmf = struct('order', order, 'mode', mode, 'reanchor_tol', rtol, 'twist', 'zero', 'planar', plane, ...
                   'max_turn_rad', ifelse(angle_off, Inf, maxTurn), 'gradient_delta', delta, 'connection', conn, 'kernel', kernel, ...
                   'hold', hold_mode, 'hold_min', hold_min, 'hold_k', hold_k, 'hold_guard', hold_guard, 'zone_fraction', zone_fraction, ...
-                  'coast_max', coast_max, 'agree_tol', ifelse(use_hold, agree_tol, Inf), 'coasted_on_fraction', n_on / max(n_st, 1), 'seed_trusted', seed_trusted, 'seed_grace', ifelse(use_hold, seed_grace, 0), 'mask_stop', mask_stop, 'fa_stop', fa_stop, 'confidence', ifelse(use_hold, confidence, 'none'), 'peak_ratio', peak_ratio, 'confidence_file', ifelse(use_hold && strcmp(confidence, 'map'), confidence_file, ''), ...
+                  'coast_max', coast_max, 'agree_tol', ifelse(use_hold, agree_tol, Inf), 'coasted_on_fraction', n_on / max(n_st, 1), 'follow', ifelse(use_hold, follow, 'none'), 'follow_tol', follow_tol, 'guided_fraction', n_gu / max(n_st, 1), 'seed_trusted', seed_trusted, 'seed_grace', ifelse(use_hold, seed_grace, 0), 'mask_stop', mask_stop, 'fa_stop', fa_stop, 'confidence', ifelse(use_hold, confidence, 'none'), 'peak_ratio', peak_ratio, 'confidence_file', ifelse(use_hold && strcmp(confidence, 'map'), confidence_file, ''), ...
                   'reanchored_fraction', n_re / max(n_st, 1), 'coasted_fraction', n_co / max(n_st, 1), 'seeds_alive', nnz(alive_seed), ...
                   'seeds_skipped', struct('reason', {reshape(names(has), [], 1)}, 'count', {skipped_cnt(has)}));
 tt = term(alive_seed, :); tt = tt(:); tt = tt(~cellfun(@isempty, tt));
@@ -683,7 +726,8 @@ if any(do_trace)
 end
 fprintf('MMF: %d of %d seeds gave a track >= %.3g voxels; %.1f%% of the steps re-anchored, %.1f%% coasted%s\n', ...
     numel(tracks), n_seeds, min_length, 100 * meta.mmf.reanchored_fraction, 100 * meta.mmf.coasted_fraction, ...
-    ifelse(use_hold && isfinite(agree_tol), sprintf(' (%.1f%% of the steps coasted on in trusted data, agree_tol)', 100 * meta.mmf.coasted_on_fraction), ''));
+    [ifelse(use_hold && isfinite(agree_tol), sprintf(' (%.1f%% of the steps coasted on in trusted data, agree_tol)', 100 * meta.mmf.coasted_on_fraction), ''), ...
+     ifelse(use_follow, sprintf(' (%.1f%% of the steps followed a CSD peak in the zone, follow)', 100 * meta.mmf.guided_fraction), '')]);
 
 end
 
@@ -953,6 +997,7 @@ rec = struct('direction', dirname, 'pos', P, 'dir', reshape(F(1:n, 1, :), n, 3),
              'turn', [rad2deg(info.turn{q}(1:n-1)); NaN], 'flip', false(n, 1), ...
              'drift', info.drift{q}(1:n), 'reanchored', info.reanchored{q}(1:n), ...
              'kappa', info.kappa{q}(1:n), 's', info.s{q}(1:n), 'coasted', info.coasted{q}(1:n), ...
+             'guided', info.guided{q}(1:n), ...
              'confidence', info.confidence{q}(1:n), 'n_steps', n - 1, 'termination', reason);
 end
 
@@ -961,7 +1006,7 @@ function rec = trace_skipped(x, reason, dirname, fld, conf)
 % seed skipped in the zone (NaN for the other reasons).
 rec = struct('direction', dirname, 'pos', x, 'dir', NaN(1, 3), 'fa', fld.FAI(x(1), x(2), x(3)), ...
              'h', NaN, 'chord', NaN, 'turn', NaN, 'flip', false, 'drift', 0, 'reanchored', false, ...
-             'kappa', NaN, 's', 0, 'coasted', false, 'confidence', conf, 'n_steps', 0, 'termination', reason);
+             'kappa', NaN, 's', 0, 'coasted', false, 'guided', false, 'confidence', conf, 'n_steps', 0, 'termination', reason);
 end
 
 function seed_points = seeds_from_mask(seed_mask, options, dims)
@@ -1071,4 +1116,75 @@ if ratio > 0
 end
 C = double(np == 1);
 C(np < 1) = NaN;
+end
+
+function PK = peak_table(nim, ratio, tissue, normal)
+% The CSD peaks a tract may follow in the zone (mmf.follow csd_peaks, 2026-12-03), as unit
+% vectors [voxels x P x 3], NaN in the slots that do not count: beyond nim.npeaks, with a
+% weight below ratio times the largest of the voxel (the rule of csd_peak_confidence), zero
+% or not finite, or in a voxel that is not tissue. With tractography.planar (normal: the voxel
+% axis across the plane) the component along the normal is taken out, as step 2 does for the
+% principal axis, and a peak more than 60 degrees out of the plane does not count.
+P   = size(nim.peaks, 4);
+pk  = reshape(double(nim.peaks), [], P, 3);
+np  = double(nim.npeaks(:));
+cnt = (1:P) <= np & tissue(:);                      % [voxels x P]
+if ratio > 0
+    W  = reshape(double(nim.peak_w), [], P);
+    Wa = W; Wa(~((1:P) <= np)) = -Inf;
+    cnt = cnt & W >= ratio * max(Wa, [], 2);
+end
+len0 = sqrt(sum(pk .^ 2, 3));
+if ~isempty(normal)
+    pk(:, :, normal) = 0;
+end
+len = sqrt(sum(pk .^ 2, 3));
+cnt = cnt & isfinite(len0) & len0 > 1e-9 & len >= 0.5 * len0;
+pk  = pk ./ max(len, realmin);
+pk(repmat(~cnt, [1 1 3])) = NaN;
+PK  = pk;
+end
+
+function g = peak_guide_at(X, V, fld)
+% The CSD peak a tract with the heading V may follow at the rows of X (mmf.follow csd_peaks,
+% 2026-12-03; advanceFrame 'Guide'). At each of the eight voxels around the point the peak
+% nearest V (modulo sign) among those that count (peak_table) is taken, and the peaks that lie
+% within fld.follow_tol of V are averaged with the trilinear weights of their voxels, pointing
+% the way V does. NaN where the voxels with such a peak hold less than half of the weight of
+% the voxels that have a peak at all (the others disagree with the heading), or none has one.
+n = size(X, 1);
+g = NaN(n, 3);
+ok = all(isfinite(X), 2) & all(isfinite(V), 2) & all(X >= 1, 2) & all(X <= fld.dims, 2);
+if ~any(ok), return; end
+x  = X(ok, :);
+v  = V(ok, :) ./ sqrt(sum(V(ok, :) .^ 2, 2));
+x0 = min(floor(x), max(fld.dims - 1, 1));
+fr = x - x0;
+ca = cos(min(fld.follow_tol, pi / 2));
+acc = zeros(size(x)); wuse = zeros(size(x, 1), 1); wall = wuse;
+for c = 0:7
+    off = [bitand(c, 1), bitand(c, 2) / 2, bitand(c, 4) / 4];
+    vox = min(x0 + off, fld.dims);
+    w   = prod(1 - off + (2 * off - 1) .* fr, 2);   % the trilinear weight of the voxel
+    li  = sub2ind(fld.dims, vox(:, 1), vox(:, 2), vox(:, 3));
+    best = -Inf(size(w)); bp = zeros(size(x));
+    for p = 1:size(fld.PK, 2)
+        pk = reshape(fld.PK(li, p, :), [], 3);
+        al = sum(pk .* v, 2);
+        s  = sign(al); s(s == 0) = 1;
+        take = abs(al) > best;                      % false where the slot does not count (NaN)
+        bp(take, :)   = s(take, 1) .* pk(take, :);  % (two subscripts: a single query point keeps its shape)
+        best(take, 1) = abs(al(take, 1));
+    end
+    has = isfinite(best) & w > 0;
+    use = has & best >= ca;
+    wall(has, 1) = wall(has, 1) + w(has, 1);
+    acc(use, :)  = acc(use, :) + w(use, 1) .* bp(use, :);
+    wuse(use, 1) = wuse(use, 1) + w(use, 1);
+end
+na   = sqrt(sum(acc .^ 2, 2));
+good = wuse > 0 & wuse >= 0.5 * wall & na > 1e-6;
+gi   = NaN(size(x));
+gi(good, :) = acc(good, :) ./ na(good, 1);
+g(ok, :) = gi;
 end

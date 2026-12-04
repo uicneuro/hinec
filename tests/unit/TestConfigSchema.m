@@ -180,6 +180,39 @@ classdef TestConfigSchema < matlab.unittest.TestCase
             tc.verifyError(@() load_config_yaml(p), 'load_config_yaml:outOfRange');
         end
 
+        function followIsAnOptionOfTheHoldScheme(tc)
+            % mmf.follow and mmf.follow_tol (2026-12-03). The defaults do not change the
+            % tracker (none; 0.6 rad is read only with follow csd_peaks). The new values
+            % load from a config and with --set and reach the flat options; a value
+            % outside the list is rejected.
+            S = nim_config_schema();
+            e = S(strcmp({S.path}, 'tractography.mmf.follow'));
+            tc.assertNumElements(e, 1);
+            tc.verifyEqual(e.default, 'none');
+            e = S(strcmp({S.path}, 'tractography.mmf.follow_tol'));
+            tc.assertNumElements(e, 1);
+            tc.verifyEqual(e.default, 0.6);
+            p = [tempname '.yml'];  c = onCleanup(@() delete(p));
+            fid = fopen(p,'w'); fprintf(fid, 'tractography:\n  algorithm: mmf\n'); fclose(fid);
+            cfg = load_config_yaml(p);
+            o = nim_config_to_options(cfg);
+            tc.verifyEqual(o.mmf_follow, 'none');
+            tc.verifyEqual(o.mmf_follow_tol, 0.6);
+            c2 = nim_config_apply_overrides(cfg, {'mmf.follow=csd_peaks', 'mmf.follow_tol=0.4'});
+            o2 = nim_config_to_options(c2);
+            tc.verifyEqual(o2.mmf_follow, 'csd_peaks');
+            tc.verifyEqual(o2.mmf_follow_tol, 0.4);
+            fid = fopen(p,'w'); fprintf(fid, 'tractography:\n  algorithm: mmf\n  mmf:\n    follow: csd_peaks\n    follow_tol: 0.4\n'); fclose(fid);
+            o3 = nim_config_to_options(load_config_yaml(p));
+            tc.verifyEqual(o3.mmf_follow, 'csd_peaks');
+            tc.verifyEqual(o3.mmf_follow_tol, 0.4);
+            tc.verifyError(@() nim_config_apply_overrides(cfg, {'mmf.follow=fod'}), 'nim_config_apply_overrides:badValue');
+            fid = fopen(p,'w'); fprintf(fid, 'tractography:\n  mmf:\n    follow: fod\n'); fclose(fid);
+            tc.verifyError(@() load_config_yaml(p), 'load_config_yaml:badValue');
+            fid = fopen(p,'w'); fprintf(fid, 'tractography:\n  mmf:\n    follow_tol: -1\n'); fclose(fid);
+            tc.verifyError(@() load_config_yaml(p), 'load_config_yaml:outOfRange');
+        end
+
         function infIsANumberOnlyWhereTheRangeAllowsIt(tc)
             % mmf.exit_tol and mmf.coast_max have the range [0, Inf] and the default Inf
             % (no cap; mmf.exit_tol, obsolete since 2026-11-23, is still read so that

@@ -692,6 +692,36 @@ classdef TestMmfTracker < matlab.unittest.TestCase
             b = k; while b < size(P, 1) && ok(b + 1), b = b + 1; end
             Q = P(a:b, :);
         end
+        function nim = withPeaks(~, nim, v1, v2, two, w2)
+            % CSD peaks for the phantoms: the unit field v1 [X Y Z 3] in every voxel and, in
+            % the voxels of two, a second peak v2 with the weight w2 (the first has weight 1).
+            dims = size(nim.FA);
+            v2(repmat(~two, [1 1 1 3])) = 0;
+            nim.peaks = zeros([dims 3 3]);
+            nim.peaks(:, :, :, 1, :) = reshape(v1, [dims 1 3]);
+            nim.peaks(:, :, :, 2, :) = reshape(v2, [dims 1 3]);
+            nim.npeaks = 1 + double(two);
+            w = zeros(dims); w(two) = w2;
+            nim.peak_w = cat(4, ones(dims), w, zeros(dims));
+        end
+        function [e, guided, coasted, rise, ein] = coastOf(tc, T, meta)
+            % Per tract: the largest distance from the circle of its seed, the number of
+            % nodes that followed a peak and the number of coasted nodes over its halves,
+            % the largest move of the tract along z, and the largest distance of a
+            % coasted node from the circle.
+            n = numel(T); e = zeros(n, 1); guided = e; coasted = e; rise = e; ein = e;
+            for k = 1:n
+                R = hypot(meta.seed_points(k, 1) - tc.C, meta.seed_points(k, 2) - tc.C);
+                e(k) = tc.circleError(T{k}, R);
+                rise(k) = max(abs(T{k}(:, 3) - meta.seed_points(k, 3)));
+                for half = {'forward', 'backward'}
+                    f = meta.trace(k).(half{1}); i = find(f.coasted);
+                    if isempty(i), continue; end
+                    guided(k) = guided(k) + nnz(f.guided); coasted(k) = coasted(k) + numel(i);
+                    ein(k) = max(ein(k), tc.circleError(f.pos(i, :), R));
+                end
+            end
+        end
         function e = spiralError(tc, T, p, alpha)
             % Largest distance of the track's nodes from the spiral through p: the gap
             % along the circle about the centre, whose normal component is cos(alpha) of it.
@@ -1066,6 +1096,107 @@ classdef TestMmfTracker < matlab.unittest.TestCase
             tc.verifyTrue(all(rec.coasted(beyond)));                          % the coast goes on,
             tc.verifyTrue(all(rec.confidence(beyond) >= o.mmf_hold_min));     % in trusted data,
             tc.verifyFalse(any(rec.reanchored(beyond)));                      % never re-anchored
+        end
+        function inTheZoneTheTractFollowsTheNearestCsdPeak(tc)
+            % mmf.follow csd_peaks (2026-12-03; advanceFrame 'Guide'). The circles with a
+            % degenerate sector, and CSD peaks: one along the circle in every voxel and, in
+            % the sector, a second one along the radius with the weight 0.8, as a crossing
+            % gives. With mmf.follow csd_peaks every node of the zone follows the peak
+            % along the circle, which is the one nearest its heading, with the curvature
+            % of the peak field, and the nodes of the zone stay on the circle to 0.0015
+            % voxel, with either confidence. The nodes stay nodes of the zone (coasted).
+            % Beyond the sector the tract is re-anchored on the tensor as
+            % after any coast, and the whole tract is as far from its circle as the march
+            % without mmf.follow: 0.10 voxel with CL, and 0.33 with the CSD peaks as the
+            % confidence, whose zone ends one node earlier.
+            [nim, r, phi] = tc.spiralNim(pi/2);
+            sector = phi > deg2rad(60) & phi < deg2rad(80);
+            dims = size(nim.FA); dx = r .* cos(phi); dy = r .* sin(phi);
+            along  = cat(4, -dy ./ r, dx ./ r, zeros(dims));
+            radial = cat(4, dx ./ r, dy ./ r, zeros(dims));
+            nim = tc.withPeaks(tc.degenerate(nim, sector), along, radial, sector, 0.8);
+            seed = false(dims);
+            seed(sub2ind(dims, round(tc.C + (12:3:21)), round(tc.C) * ones(1, 4), 5 * ones(1, 4))) = true;
+            o = tc.holdOpts('march'); o.seed_mask = seed; o.seed_density = 8; o.trace = true; o.trace_max = 0;
+            tc.verifyEqual(o.mmf_follow, 'none', 'the schema default reaches the options');
+            tc.verifyEqual(o.mmf_follow_tol, 0.6, 'the schema default reaches the options');
+            for run = {{'cl', 0.15}, {'csd_peaks', 0.4}}
+                o.mmf_confidence = run{1}{1}; o.mmf_follow = 'csd_peaks';
+                name = run{1}{1};
+                evalc('[T, meta] = nim_tractography_mmf(nim, o);');
+                evalc('nim_check_tracker_output(T, meta);');
+                tc.assertNumElements(T, 32, name);
+                tc.verifyEqual(meta.mmf.follow, 'csd_peaks', name);
+                tc.verifyEqual(meta.termination.reason, {'max_arc'}, name);
+                [e, guided, coasted, rise, ein] = tc.coastOf(T, meta);
+                tc.verifyLessThan(max(ein), 0.005, [name ': on the circle through the sector']);
+                tc.verifyLessThan(max(e), run{1}{2}, [name ': and beyond it as the march without mmf.follow']);
+                tc.verifyGreaterThan(min(coasted), 15, name);
+                tc.verifyEqual(guided, coasted, [name ': every node of the zone follows a peak']);
+                tc.verifyEqual(meta.mmf.guided_fraction, meta.mmf.coasted_fraction, 'AbsTol', 1e-12, name);
+                tc.verifyEqual(max(rise), 0, name);
+            end
+            % One voxel of seeds for the rest. A peak that is not within mmf.follow_tol of
+            % the heading is not followed. With the peak along the circle turned by 20
+            % degrees in the sector (0.35 rad), a tolerance of 0.2 rad leaves the nodes
+            % inside the sector to the coast, and the tract crosses it on the marched
+            % connection of its buffer. Only the two nodes at each edge of the sector, where
+            % the voxels outside it hold half of the weight, follow the peak of those
+            % voxels. They lie behind the node on the circle (ahead of it at the far edge),
+            % so the coast starts 1.4 degrees off the tangent and the tract is 0.17 voxel
+            % off its circle at worst, where the march alone stays within 0.10. The default
+            % 0.6 rad follows the turned peak off the circle. With only the radial peak in
+            % the sector, the peak of the bundle that crosses, the nodes inside it follow
+            % nothing either.
+            o.seed_mask = false(dims); o.seed_mask(round(tc.C + 15), round(tc.C), 5) = true;
+            o.mmf_hold = 'march'; o.mmf_confidence = 'cl'; o.mmf_follow = 'csd_peaks';
+            c = cosd(20); s = sind(20);
+            turned = along; in3 = repmat(sector, [1 1 1 3]);
+            tw = cat(4, c * along(:, :, :, 1) - s * along(:, :, :, 2), s * along(:, :, :, 1) + c * along(:, :, :, 2), zeros(dims));
+            turned(in3) = tw(in3);
+            nimt = tc.withPeaks(nim, turned, radial, sector, 0.8);
+            o.mmf_follow_tol = 0.2;
+            evalc('[T2, m2] = nim_tractography_mmf(nimt, o);');
+            [e, guided, coasted] = tc.coastOf(T2, m2);
+            tc.verifyLessThan(max(guided ./ coasted), 0.5, 'beyond the tolerance the peak is not followed');
+            tc.verifyLessThan(max(e), 0.3, 'and the tract coasts along its circle');
+            o.mmf_follow_tol = 0.6;
+            evalc('[T6, m6] = nim_tractography_mmf(nimt, o);');
+            [e, guided, coasted] = tc.coastOf(T6, m6);
+            tc.verifyEqual(guided, coasted, 'within it every node follows');
+            tc.verifyGreaterThan(min(e), 1, 'the turned peak, off the circle');
+            radialIn = along; radialIn(in3) = radial(in3);
+            nimr = tc.withPeaks(nim, radialIn, radial, false(dims), 0);
+            evalc('[Tr, mr] = nim_tractography_mmf(nimr, o);');
+            [e, guided, coasted] = tc.coastOf(Tr, mr);
+            tc.verifyLessThan(max(guided ./ coasted), 0.5, 'the peak of the crossing bundle is not followed');
+            tc.verifyLessThan(max(e), 0.3);
+            % In a plane (tractography.planar) the peaks lose their component across it:
+            % with the peaks of the sector tilted 30 degrees out of the plane the tract
+            % keeps the height of its seed and its circle; without the plane it rises.
+            tilted = along; tz = cat(4, cosd(30) * along(:, :, :, 1), cosd(30) * along(:, :, :, 2), sind(30) * ones(dims));
+            tilted(in3) = tz(in3);
+            nimz = tc.withPeaks(nim, tilted, radial, sector, 0.8);
+            o.planar = 'xy';
+            evalc('[Tp, mp] = nim_tractography_mmf(nimz, o);');
+            [~, guided, coasted, rise, ein] = tc.coastOf(Tp, mp);
+            tc.verifyEqual(max(rise), 0, 'in the plane the tract keeps the height of its seed');
+            tc.verifyLessThan(max(ein), 0.005, 'and its circle');
+            tc.verifyEqual(guided, coasted);
+            o.planar = 'none';
+            evalc('[Tn, mn] = nim_tractography_mmf(nimz, o);');
+            [~, ~, ~, rise] = tc.coastOf(Tn, mn);
+            tc.verifyGreaterThan(min(rise), 0.5, 'without the plane it follows the tilted peaks out of the slice');
+            % What the option needs, and where it does nothing.
+            o.mmf_follow = 'fod';
+            tc.verifyError(@() nim_tractography_mmf(nim, o), 'mmf:follow');
+            o.mmf_follow = 'csd_peaks'; o.mmf_follow_tol = -1;
+            tc.verifyError(@() nim_tractography_mmf(nim, o), 'mmf:follow');
+            o.mmf_follow_tol = 0.6;
+            tc.verifyError(@() nim_tractography_mmf(rmfield(nim, 'peaks'), o), 'mmf:follow');
+            o.mmf_hold = 'none';
+            evalc('[~, mh] = nim_tractography_mmf(rmfield(nim, ''peaks''), o);');
+            tc.verifyEqual(mh.mmf.follow, 'none', 'no scheme, nothing to follow');
         end
         function aCoastLongerThanTheCapStops(tc)
             nim = make_synthetic_nim('crossing');
