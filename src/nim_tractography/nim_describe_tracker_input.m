@@ -289,16 +289,18 @@ function [groups, d] = options_dictionary()
     d.mmf_max_turn       = {'tractography.mmf.max_turn', 'mmf only: MaxTurn, radians per step (0 = from angle_max)'};
     d.mmf_hold           = {'tractography.mmf.hold', 'mmf only: march (MMF-4s, the default; none and hold are accepted too): how a tract crosses degenerate data; reads nim.eval'};
     d.mmf_hold_min       = {'tractography.mmf.hold_min', 'mmf only: linear shape CL below which the data are degenerate (advanceFrame ''HoldMin'')'};
-    d.mmf_hold_k         = {'tractography.mmf.hold_k', 'mmf only: trusted nodes the coast starts from (advanceFrame ''HoldK'')'};
+    d.mmf_hold_k         = {'tractography.mmf.hold_k', 'mmf only: trusted nodes the coast starts from, the buffer (advanceFrame ''HoldK''; default 18 since 2026-12-04, MMF-4s)'};
     d.mmf_hold_guard     = {'tractography.mmf.hold_guard', 'mmf only: erosion radius of the confidence, voxels'};
     d.mmf_coast_max      = {'tractography.mmf.coast_max', 'mmf only: longest coast, voxels of arc'};
-    d.mmf_agree_tol      = {'tractography.mmf.agree_tol', 'mmf only: with hold or march, radians: a tract coming out of the zone is re-anchored only where the data''s axis is within this angle of its heading and coasts on elsewhere (default Inf = always re-anchored)'};
+    d.mmf_agree_tol      = {'tractography.mmf.agree_tol', 'mmf only: with hold or march, radians: a tract coming out of the zone is re-anchored only where the data''s axis is within this angle of its heading and coasts on elsewhere (default 0.6 since 2026-12-04, MMF-4s; Inf = always re-anchored)'};
+    d.mmf_follow         = {'tractography.mmf.follow', 'mmf only: with hold or march, what a tract follows in the zone: none (default, it coasts on its buffer) or csd_peaks (the CSD peak nearest its heading, where one lies within follow_tol; with march and confidence csd_peaks this is MMF-4c)'};
+    d.mmf_follow_tol     = {'tractography.mmf.follow_tol', 'mmf only, with follow csd_peaks: radians, the largest angle between the heading and a CSD peak at which the peak is followed (default 0.6)'};
     d.mmf_exit_tol       = {'tractography.mmf.exit_tol', 'mmf only: OBSOLETE since 2026-11-23, ignored (no exit test; was the largest drift, radians, of a tract leaving the zone)'};
     d.mmf_exit_delay     = {'tractography.mmf.exit_delay', 'mmf only: OBSOLETE since 2026-11-23, ignored (no coast beyond the zone; was the arc of coast beyond its edge, voxels)'};
     d.mmf_seed_trusted   = {'tractography.mmf.seed_trusted', 'mmf only: with hold or march, true = a seed whose confidence is below hold_min is not tracked (seeds_skipped: zone); default true'};
     d.mmf_mask_stop      = {'tractography.mmf.mask_stop', 'mmf only: true = a half-track ends at its last node inside the propagation mask (outside_mask); default true'};
     d.mmf_fa_stop        = {'tractography.mmf.fa_stop', 'mmf only: true = a half-track ends at its last node before the first one below the FA floor termination_fa (fa); default true'};
-    d.mmf_confidence     = {'tractography.mmf.confidence', 'mmf only: the confidence of the hold scheme, cl (CL of the tensor, default), csd_peaks (1 for one CSD peak, 0 for two or more) or map (the volume in mmf.confidence_file)'};
+    d.mmf_confidence     = {'tractography.mmf.confidence', 'mmf only: the confidence of the hold scheme, cl (CL of the tensor, default, MMF-4s), csd_peaks (1 for one CSD peak, 0 for two or more) or map (the volume in mmf.confidence_file)'};
     d.mmf_confidence_file = {'tractography.mmf.confidence_file', 'mmf only, with confidence map: the confidence volume (NIfTI or MAT) on the dataset grid'};
     d.mmf_peak_ratio     = {'tractography.mmf.peak_ratio', 'mmf only, with csd_peaks: a peak counts when its weight is at least this fraction of the largest (0 = every peak)'};
     d.mmf_seed_grace     = {'tractography.mmf.seed_grace', 'mmf only: with hold or march, voxels of arc from the seed over which the data are read whatever the confidence (default 0 = none)'};
@@ -318,7 +320,7 @@ function [groups, d] = options_dictionary()
     groups(end+1) = struct('title', 'ACT', 'fields', {{'act_enabled','wm_mask','gm_mask','csf_mask'}});
     groups(end+1) = struct('title', 'field construction (consumed in step 2, not by the tracker)', 'fields', ...
         {{'planar','csd_lmax','csd_peaks_file','csd_max_peaks','csd_peak_thresh','csd_peak_min_sep','csd_n_iter'}});
-    groups(end+1) = struct('title', 'mmf', 'fields', {{'mmf_mode','mmf_reanchor_tol','mmf_gradient_delta','mmf_connection','mmf_max_turn','mmf_hold','mmf_hold_min','mmf_hold_k','mmf_hold_guard','mmf_coast_max','mmf_agree_tol','mmf_exit_tol','mmf_exit_delay','mmf_seed_trusted','mmf_seed_grace','mmf_mask_stop','mmf_fa_stop','mmf_confidence','mmf_peak_ratio','mmf_confidence_file'}});
+    groups(end+1) = struct('title', 'mmf', 'fields', {{'mmf_mode','mmf_reanchor_tol','mmf_gradient_delta','mmf_connection','mmf_max_turn','mmf_hold','mmf_hold_min','mmf_hold_k','mmf_hold_guard','mmf_coast_max','mmf_agree_tol','mmf_follow','mmf_follow_tol','mmf_exit_tol','mmf_exit_delay','mmf_seed_trusted','mmf_seed_grace','mmf_mask_stop','mmf_fa_stop','mmf_confidence','mmf_peak_ratio','mmf_confidence_file'}});
     groups(end+1) = struct('title', 'stitching', 'fields', {{'stitching'}});
     groups(end+1) = struct('title', 'post-processing (steps 5-6, not read by the tracker)', 'fields', ...
         {{'include_roi','exclude_roi','roi_filter_mode','roi_filter_dilate','endpoints_in','contained_in','any_in', ...

@@ -289,6 +289,43 @@ function [tracts, frames, info] = advanceFrame(w, mf, dom, seeds, dir0, h, smax,
 %                 the re-anchoring modes ('reanchor', 'adaptive'); in
 %                 'transport' mode nothing is re-anchored and the option
 %                 has no effect.
+%       'Guide'   the hold scheme: a direction of the data to follow inside
+%                 the zone (2026-12-03; default [], none). A handle
+%                 g = guide(X, e1) that returns, for the rows of X
+%                 [nq x expdim] and the carried headings e1 [nq x spacedim],
+%                 a direction that a tract with that heading may follow
+%                 there [nq x spacedim] (modulo sign; a row of NaN where
+%                 the data give none), e.g. the CSD peak nearest the heading
+%                 where the tensor is a crossing fitted as a pancake. At
+%                 every node of the zone (below 'HoldMin', without data,
+%                 or held by 'AgreeTol') whose guide is finite and within
+%                 'GuideTol' of the carried e_1, the frame is turned onto
+%                 it by the smallest rotation: the node is GUIDED
+%                 (info.guided). The step that starts at a guided node does
+%                 not take the held or marched connection of the buffer at
+%                 its stages in the zone but the connection of the guide
+%                 itself: a constant curvature in the plane of the heading
+%                 and of the guide at the end of the straight step
+%                 (X + h e_1), of total turn the angle between the two.
+%                 Where the guide has no direction within 'GuideTol' at
+%                 X + h e_1 the step keeps the connection of the coast,
+%                 held or marched. On a guide whose lines are
+%                 circles of radius R the turn is atan(h/R) for h/R, so the
+%                 step follows them to (h/R)^2/3 of the turn. A guided node
+%                 stays a node of the zone: it is reported as coasted, it
+%                 does not enter the buffer, the frame is not re-anchored
+%                 on the data's e_1 there, and on leaving the zone the
+%                 tract is re-anchored as after a coast. But it does not
+%                 coast blind: a step that takes the connection of the
+%                 guide does not count towards 'CoastMax' (the count
+%                 restarts), and the 'focus' stop of MMF-4s is not applied
+%                 at a guided node.
+%                 Where the guide gives nothing the tract coasts as without
+%                 it, on its buffer. Needs 'Confidence'.
+%       'GuideTol'
+%                 largest angle, in radians, between the carried e_1 and
+%                 the guide (modulo sign) at which the guide is followed
+%                 (default Inf: whatever the angle, at most pi/2)
 %       'ExitTol' OBSOLETE since 2026-11-23: still accepted, so that old
 %                 callers run, but ignored whatever its value, with the
 %                 warning advanceFrame:obsoleteExitTol. A tract leaving
@@ -388,6 +425,9 @@ function [tracts, frames, info] = advanceFrame(w, mf, dom, seeds, dir0, h, smax,
 %                        there (NaN without the scheme) and the Omega used
 %                        at the node [npts x m x m] (NaN at a clipped point,
 %                        empty without the scheme)
+%               guided   cell, logical per point: the node lies in the zone
+%                        and its frame was turned onto the guide ('Guide');
+%                        false everywhere without one
 %               spread   cell, the transverse component sigma = w_12(e_2)
 %                        [+ w_13(e_3)] = div e_1 of the data's connection
 %                        at the points along the direction of travel (the
@@ -430,7 +470,9 @@ function [tracts, frames, info] = advanceFrame(w, mf, dom, seeds, dir0, h, smax,
 %   three frame vectors by the matrix law of the flat connection since
 %   2026-11-02. 'AgreeTol' (2026-12-02): a tract coming out of the zone is
 %   re-anchored only where the data agree with its heading, and coasts on
-%   elsewhere.
+%   elsewhere. 'Guide' and 'GuideTol' (2026-12-03): inside the zone a tract
+%   can follow a direction the caller reads from the data (the CSD peak
+%   nearest its heading) instead of coasting on its buffer.
 
 %% --- options --------------------------------------------------------------
 order   = 4;
@@ -451,6 +493,8 @@ agreeTol   = Inf;            % the hold scheme: largest angle between the carrie
 holdTwist  = 'zero';
 holdCurv   = 'hold';
 holdDiv    = 'zero';         % MMF-4s: the divergence term of the march
+guide      = [];             % the hold scheme: a direction of the data to follow in the zone, g = guide(X, e1) ('Guide', 2026-12-03; []: none)
+guideTol   = Inf;            % the hold scheme: largest angle between the carried e_1 and the guide at which it is followed ('GuideTol')
 if mod(numel(varargin), 2) ~= 0
     error('advanceFrame:badOptions', 'Options must come in name/value pairs.');
 end
@@ -517,6 +561,14 @@ for n = 1:2:numel(varargin)
             holdCurv = validatestring(val, {'hold', 'zero', 'march'}, 'advanceFrame', '''HoldCurvature''');
         case 'holddivergence'
             holdDiv = validatestring(val, {'zero', 'hold'}, 'advanceFrame', '''HoldDivergence''');
+        case 'guide'
+            if ~(isempty(val) || isa(val, 'function_handle'))
+                error('advanceFrame:badOptions', '''Guide'' must be a function handle g = guide(X, e1) or [].');
+            end
+            guide = val;
+        case 'guidetol'
+            validateattributes(val, {'numeric'}, {'scalar', 'real', 'nonnegative', 'nonnan'}, 'advanceFrame', '''GuideTol''');
+            guideTol = double(val);
         otherwise
             error('advanceFrame:badOptions', 'Unknown option ''%s''.', char(name));
     end
@@ -588,6 +640,10 @@ else
     evalCL = [];
 end
 useHold = ~isempty(evalCL);
+useGuide = ~isempty(guide);                           % 'Guide' (2026-12-03): the tract follows a direction of the data in the zone
+if useGuide && ~useHold
+    error('advanceFrame:badOptions', '''Guide'' belongs to the hold scheme: give ''Confidence'' as well.');
+end
 liftCL  = [];                                         % 'SeedGrace': the confidence with finite values below the floor raised to it
 if useHold && seedGrace > 0
     liftCL = @(X) graceLift(evalCL(X), holdMin);
@@ -676,6 +732,8 @@ spread  = cell(nseed, 1);                   % the transverse component used at t
 hcount  = zeros(nseed, 1);
 coast   = zeros(nseed, 1);                  % consecutive steps started in the zone
 disag   = false(nseed, 1);                  % hold scheme: the tract coasts on at a trusted node whose data disagree with its heading ('AgreeTol', 2026-12-02)
+guided  = cell(nseed, 1);                   % 'Guide' (2026-12-03): the node lies in the zone and its frame was turned onto the guide
+guidedN = false(nseed, 1);                  % 'Guide': the current node of the tract is guided
 % grace   = zeros(nseed, 1);                % steps of coast left beyond the zone's edge ('ExitDelay', obsolete 2026-11-23)
 if useHold
     c0 = evalCL(X(:, 1:expdim));
@@ -689,6 +747,7 @@ for k = 1:nseed
     reanch{k} = false;
     confid{k} = c0(k);
     coasted{k} = useHold && ~(c0(k) >= holdMin) && ~(seedGrace > 0 && isfinite(c0(k)));   % no data (NaN) counts as the zone (2026-11-24); the seed is in the grace ('SeedGrace')
+    guided{k}  = false;                                 % a seed is never guided: its heading is the caller's
 end
 active = true(nseed, 1);
 nstep  = ceil(smax / h);
@@ -716,6 +775,23 @@ for n = 1:nstep
         else
             holdOm = Om0;  sgS = sg0;  uE = ones(numel(idx), 1);
         end
+        gS = false(numel(idx), 1);              % 'Guide' (2026-12-03): rows whose step takes the connection of the guide
+        if useGuide
+            rG = find(guidedN(idx));            % the start node follows the guide
+            if ~isempty(rG)                     % in the zone its step takes the connection of the guide, not the buffer's,
+                [OmG, okG] = guideOmega(Xa(rG, :), Ea(rG, :, :), h, guide, guideTol, expdim, m);
+                rG = rG(okG);                   % where the guide reaches X + h e_1; elsewhere the step coasts as before
+                gS(rG) = true;
+                if ~isempty(rG)
+                    if marchHold
+                        marchOm = holdOm;
+                        holdOm  = @(c) putRows(marchOm(c), rG, OmG(okG, :, :));
+                    else
+                        holdOm(rG, :, :) = OmG(okG, :, :);
+                    end
+                end
+            end
+        end
         forcedS = disag(idx);                   % rows whose coast goes on in trusted data that disagree with their heading ('AgreeTol', 2026-12-02; 'ExitDelay', which forced rows too, is obsolete since 2026-11-23)
         % forcedS = grace(idx) > 0;             % rows still coasting beyond the zone's edge ('ExitDelay')
         [Xn, En, Om1, maxRot, zoneS] = lieStep(Xa, Ea, h, order, omegaFcn, evalCL, holdMin, holdOm, expdim, forcedS, liftCL, gC);
@@ -735,7 +811,7 @@ for n = 1:nstep
     else
         [Xn, En, Om1, maxRot] = lieStep(Xa, Ea, h, order, omegaFcn);
         zoneS = false(numel(idx), 1);  zoneE = zoneS;  zoneD = zoneS;  cE = NaN(numel(idx), 1);
-        sgS = NaN(numel(idx), 1);
+        sgS = NaN(numel(idx), 1);  gS = zoneS;
     end
     Eb = En;                                    % the transported frames, before any re-anchoring
     dr = NaN(numel(idx), 1);                    % drift of the transported heading at Xn
@@ -770,6 +846,20 @@ for n = 1:nstep
         fo = marchHold & zoneE & uE < uMin;     % after 'AgreeTol', whose nodes coast on as well
     end
     [ka, ta, th] = curvatureTwist(Om1, m);
+    gE = false(numel(idx), 1);                  % 'Guide' (2026-12-03): rows whose end node follows the guide
+    if useGuide
+        rowsG = find(zoneE);                    % the nodes of the zone: by the confidence, without data, or held by 'AgreeTol'
+        if ~isempty(rowsG)
+            a = reshape(En(rowsG, 1, :), numel(rowsG), spacedim);
+            [g, okg] = guideAt(guide, Xn(rowsG, 1:expdim), a, guideTol);
+            for q = reshape(find(okg), 1, [])
+                En(rowsG(q), :, :) = turnOnto(En(rowsG(q), :, :), g(q, :));             % e_1 onto the guide by the smallest rotation
+            end
+            gE(rowsG(okg)) = true;
+        end
+        guidedN(idx) = gE;
+        fo = fo & ~gE;                          % a guided node does not rely on the march: no 'focus' stop there
+    end
     for q = 1:numel(idx)
         k = idx(q);
         kappa{k}(end+1, 1) = ka(q);                                    %#ok<AGROW>
@@ -778,8 +868,8 @@ for n = 1:nstep
         if useHold
             held{k}(end+1, :, :) = Om1(q, :, :);                       %#ok<AGROW>
             spread{k}(end+1, 1) = sgS(q);                              %#ok<AGROW>
-            if zoneD(q)                                                % consecutive steps started in the degenerate zone,
-                coast(k) = coast(k) + 1;                               % or held by 'AgreeTol' beyond it
+            if zoneD(q) && ~gS(q)                                      % consecutive steps started in the degenerate zone,
+                coast(k) = coast(k) + 1;                               % or held by 'AgreeTol' beyond it; not a step that takes the connection of the guide ('Guide'), which does not coast blind
             else                                                       % (the steps of 'ExitDelay', obsolete, neither counted nor reset)
                 coast(k) = 0;
             end
@@ -817,6 +907,7 @@ for n = 1:nstep
             if useHold
                 coasted{k}(end+1, 1) = zoneE(q);                       %#ok<AGROW>
                 confid{k}(end+1, 1)  = cE(q);                          %#ok<AGROW>
+                guided{k}(end+1, 1)  = gE(q);                          %#ok<AGROW>
             end
             X(k, :)    = Xn(q, :);
             E(k, :, :) = En(q, :, :);
@@ -828,6 +919,7 @@ for n = 1:nstep
             if useHold
                 coasted{k}(end+1, 1) = zoneE(q);                       %#ok<AGROW>
                 confid{k}(end+1, 1)  = cE(q);                          %#ok<AGROW>
+                guided{k}(end+1, 1)  = gE(q);                          %#ok<AGROW>
             end
             kappa{k}(end+1, 1) = NaN;                                  %#ok<AGROW>
             tau{k}(end+1, 1)   = NaN;                                  %#ok<AGROW>
@@ -880,6 +972,7 @@ if ~useHold
     spread  = cellfun(@(P) NaN(size(P, 1), 1), tracts, 'UniformOutput', false);
     confid  = spread;
     coasted = cellfun(@(P) false(size(P, 1), 1), tracts, 'UniformOutput', false);
+    guided  = coasted;
 end
 
 info = struct();
@@ -902,10 +995,12 @@ info.reanchored = reanch;
 info.coasted    = coasted;
 info.confidence = confid;
 info.held       = held;
+info.guided     = guided;
 info.spread     = spread;
 % info.hold.exitTol and info.hold.exitDelay: left out since 2026-11-23 ('ExitTol' and 'ExitDelay' obsolete)
 info.hold       = struct('on', useHold, 'holdMin', holdMin, 'holdK', holdK, 'holdCap', holdCap, ...
-                         'coastMax', coastMax, 'agreeTol', agreeTol, 'holdTwist', holdTwist, 'holdCurvature', holdCurv, 'holdDivergence', holdDiv);
+                         'coastMax', coastMax, 'agreeTol', agreeTol, 'holdTwist', holdTwist, 'holdCurvature', holdCurv, 'holdDivergence', holdDiv, ...
+                         'guide', useGuide, 'guideTol', guideTol);
 info.order   = order;
 info.mode    = mode;
 info.twist   = twist;
@@ -1220,6 +1315,87 @@ for i = 1:m-1
     end
 end
 th = sqrt(th2);
+end
+
+% =========================================================================
+function [g, ok] = guideAt(guide, X, e1, tol)
+% 'Guide': the direction to follow at the rows of X for the headings e1
+% [n x spacedim], at unit length and pointing the way e1 does; ok where it is
+% finite and within tol of e1 (modulo sign, so at most pi/2).
+g   = double(guide(X, e1));
+g   = g ./ sqrt(sum(g .^ 2, 2));
+al  = sum(g .* e1, 2);
+s   = sign(al);  s(s == 0) = 1;
+g   = s .* g;  al = s .* al;
+r   = e1 - al .* g;                                 % the part of e_1 normal to the guide
+ang = atan2(sqrt(sum(r .^ 2, 2)), al);
+ok  = all(isfinite(g), 2) & all(isfinite(e1), 2) & ang <= tol;
+end
+
+function [Om, ok] = guideOmega(X, E, h, guide, tol, expdim, m)
+% 'Guide': the connection of a step that starts at a guided node, in the
+% carried frame E [n x m x spacedim] at X [n x spacedim]: the constant
+% curvature that turns e_1, over the arc h, onto the guide at the end of the
+% straight step X + h e_1, in the plane of the two (Omega_1j = e_j . kappa,
+% |kappa| = angle/h). ok marks the rows where the guide has a direction within
+% tol there; the other rows of Om are zero and their step is left to the coast.
+n  = size(X, 1);
+sd = size(E, 3);
+e1 = reshape(E(:, 1, :), n, sd);
+Xp = X + h * e1;
+[g, ok] = guideAt(guide, Xp(:, 1:expdim), e1, tol);
+Om = zeros(n, m, m);
+if any(ok)
+    rows = find(ok);
+    al = sum(g(rows, :) .* e1(rows, :), 2);
+    kv = g(rows, :) - al .* e1(rows, :);            % the part of the guide normal to the heading
+    nk = sqrt(sum(kv .^ 2, 2));
+    sc = zeros(size(nk));
+    nz = nk > 0;
+    sc(nz, 1) = atan2(nk(nz, 1), al(nz, 1)) ./ (h * nk(nz, 1));   % the turn over the step, per unit of arc
+    kv = sc .* kv;                                  % the curvature vector
+    for j = 2:m
+        w = sum(reshape(E(rows, j, :), numel(rows), sd) .* kv, 2);
+        Om(rows, 1, j) = w;
+        Om(rows, j, 1) = -w;
+    end
+end
+end
+
+function F = turnOnto(F, b)
+% 'Guide': the frame F [1 x m x spacedim] with its e_1 turned onto the
+% direction b by the smallest rotation (turnFrame), and orthonormal to
+% rounding however often it is applied: e_1 is set to b and the others are
+% orthogonalized on it. turnFrame alone multiplies the rounding of |e_1| at
+% every application: after some twenty nodes the frame was no longer
+% orthonormal.
+a = reshape(F(1, 1, :), 1, []);
+a = a / norm(a);
+b = b / norm(b);
+F = turnFrame(F, a, b);
+F(1, 1, :) = b;
+F = orthonormalize(F);
+end
+
+function Om = putRows(Om, rows, OmR)
+% Om [n x m x m] with the rows flagged in rows replaced by OmR.
+Om(rows, :, :) = OmR;
+end
+
+function F = turnFrame(F, a, b)
+% The frame F [1 x m x spacedim] turned by the smallest rotation that takes
+% the unit vector a to the unit vector b (rows; a ~= -b): the reflection
+% across the plane normal to a followed by the one across the plane normal to
+% a + b, a rotation by the angle between a and b in their plane, whatever
+% the dimension. With e_1 = a the turned frame has e_1 = b and stays
+% orthonormal.
+c = a + b;
+d = 1 + a * b.';
+for j = 1:size(F, 2)
+    v = reshape(F(1, j, :), 1, []);
+    w = v - 2 * (v * a.') * a;
+    F(1, j, :) = w - ((w * c.') / d) * c;
+end
 end
 
 % =========================================================================

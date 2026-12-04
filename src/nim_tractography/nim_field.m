@@ -24,7 +24,9 @@ function nim = nim_field(nim, options, nim_path)
 %
 %   Also: with tractography.mmf.confidence csd_peaks (algorithm mmf, hold or
 %   march) the CSD peaks are provisioned as for 'csd', whatever the field, for
-%   the confidence of the hold scheme (nim_tractography_mmf).
+%   the confidence of the hold scheme (nim_tractography_mmf), and likewise
+%   with tractography.mmf.follow csd_peaks (2026-12-03), which follows them
+%   inside the zone.
 %
 %   TRACKING IN A PLANE (tractography.planar xy | xz | yz, 2026-12-01; field dti):
 %   the principal eigenvector of every voxel loses its component along the
@@ -79,9 +81,15 @@ end
 alg  = lower(char(string(getfield_default(options, 'algorithm', ''))));
 conf = lower(char(string(getfield_default(options, 'mmf_confidence', 'cl'))));
 hold = lower(char(string(getfield_default(options, 'mmf_hold', 'march'))));
-if strcmp(conf, 'csd_peaks') && any(strcmp(alg, {'', 'mmf'})) && ~strcmp(hold, 'none') && ...
-        ~(isfield(nim, 'npeaks') && ~isempty(nim.npeaks))
-    fprintf('mmf.confidence=csd_peaks: provisioning the CSD peaks for the confidence of the hold scheme\n');
+foll = lower(char(string(getfield_default(options, 'mmf_follow', 'none'))));   % mmf.follow csd_peaks (2026-12-03) reads the peaks themselves
+need_conf = strcmp(conf, 'csd_peaks') && ~(isfield(nim, 'npeaks') && ~isempty(nim.npeaks));
+need_foll = strcmp(foll, 'csd_peaks') && ~(isfield(nim, 'peaks') && ~isempty(nim.peaks) && isfield(nim, 'npeaks') && ~isempty(nim.npeaks));
+if (need_conf || need_foll) && any(strcmp(alg, {'', 'mmf'})) && ~strcmp(hold, 'none')
+    if need_conf
+        fprintf('mmf.confidence=csd_peaks: provisioning the CSD peaks for the confidence of the hold scheme\n');
+    else
+        fprintf('mmf.follow=csd_peaks: provisioning the CSD peaks the hold scheme follows in the zone\n');
+    end
     nim = provision_csd(nim, options, nim_path);
 end
 end

@@ -28,3 +28,5 @@ tractography:
     mode: adaptive
     reanchor_tol: 0.2
     hold: hold
+    hold_k: 3             # the buffer and the re-anchoring of the schema until 2026-12-04, which the
+    agree_tol: inf        # tests of the tracker were written for (MMF-4s has 18 and 0.6 since)

@@ -180,16 +180,124 @@ classdef TestConfigSchema < matlab.unittest.TestCase
             tc.verifyError(@() load_config_yaml(p), 'load_config_yaml:outOfRange');
         end
 
+        function followIsAnOptionOfTheHoldScheme(tc)
+            % mmf.follow and mmf.follow_tol (2026-12-03). The defaults do not change the
+            % tracker (none; 0.6 rad is read only with follow csd_peaks). The new values
+            % load from a config and with --set and reach the flat options; a value
+            % outside the list is rejected.
+            S = nim_config_schema();
+            e = S(strcmp({S.path}, 'tractography.mmf.follow'));
+            tc.assertNumElements(e, 1);
+            tc.verifyEqual(e.default, 'none');
+            e = S(strcmp({S.path}, 'tractography.mmf.follow_tol'));
+            tc.assertNumElements(e, 1);
+            tc.verifyEqual(e.default, 0.6);
+            p = [tempname '.yml'];  c = onCleanup(@() delete(p));
+            fid = fopen(p,'w'); fprintf(fid, 'tractography:\n  algorithm: mmf\n'); fclose(fid);
+            cfg = load_config_yaml(p);
+            o = nim_config_to_options(cfg);
+            tc.verifyEqual(o.mmf_follow, 'none');
+            tc.verifyEqual(o.mmf_follow_tol, 0.6);
+            c2 = nim_config_apply_overrides(cfg, {'mmf.follow=csd_peaks', 'mmf.follow_tol=0.4'});
+            o2 = nim_config_to_options(c2);
+            tc.verifyEqual(o2.mmf_follow, 'csd_peaks');
+            tc.verifyEqual(o2.mmf_follow_tol, 0.4);
+            fid = fopen(p,'w'); fprintf(fid, 'tractography:\n  algorithm: mmf\n  mmf:\n    follow: csd_peaks\n    follow_tol: 0.4\n'); fclose(fid);
+            o3 = nim_config_to_options(load_config_yaml(p));
+            tc.verifyEqual(o3.mmf_follow, 'csd_peaks');
+            tc.verifyEqual(o3.mmf_follow_tol, 0.4);
+            tc.verifyError(@() nim_config_apply_overrides(cfg, {'mmf.follow=fod'}), 'nim_config_apply_overrides:badValue');
+            fid = fopen(p,'w'); fprintf(fid, 'tractography:\n  mmf:\n    follow: fod\n'); fclose(fid);
+            tc.verifyError(@() load_config_yaml(p), 'load_config_yaml:badValue');
+            fid = fopen(p,'w'); fprintf(fid, 'tractography:\n  mmf:\n    follow_tol: -1\n'); fclose(fid);
+            tc.verifyError(@() load_config_yaml(p), 'load_config_yaml:outOfRange');
+        end
+
+        function theFiberCupConfigOfMmf4cIsMmf4sWithTheCsdPeaks(tc)
+            % config/fibercup_mmf4s.yml is MMF-4s as defined on 2026-12-04, with the
+            % zone of the tensor CL since 2026-12-05 (confidence cl), and follows
+            % nothing. config/fibercup_mmf4c.yml (2026-12-04) is MMF-4c on the FiberCup
+            % phantom: fibercup_mmf4s with the zone of the CSD peaks and mmf.follow
+            % csd_peaks, and nothing else, with the tolerance of 0.6 rad kept on
+            % 2026-12-04. Only MMF-4c reads the CSD.
+            w = warning('off','all'); cw = onCleanup(@() warning(w));
+            cs = load_config_yaml(fullfile(tc.Root, 'config', 'fibercup_mmf4s.yml'));
+            cc = load_config_yaml(fullfile(tc.Root, 'config', 'fibercup_mmf4c.yml'));
+            os = nim_config_to_options(cs);
+            oc = nim_config_to_options(cc);
+            tc.verifyEqual(os.mmf_confidence, 'cl');
+            tc.verifyEqual(os.mmf_follow, 'none');
+            tc.verifyEqual(os.mmf_hold, 'march');
+            tc.verifyEqual(os.mmf_hold_k, 18);
+            tc.verifyEqual(os.mmf_agree_tol, 0.6);
+            tc.verifyEqual(oc.mmf_confidence, 'csd_peaks');
+            tc.verifyEqual(oc.mmf_follow, 'csd_peaks');
+            tc.verifyEqual(oc.mmf_follow_tol, 0.6);
+            tc.verifyEqual(oc.mmf_hold, 'march');
+            ow = nim_config_to_options(nim_config_apply_overrides(cs, {'mmf.confidence=csd_peaks', 'mmf.follow=csd_peaks'}));
+            tc.verifyEqual(oc, ow, 'fibercup_mmf4c must be fibercup_mmf4s with mmf.confidence csd_peaks and mmf.follow csd_peaks.');
+        end
+
+        function theDefaultsOfMmfAreMmf4s(tc)
+            % MMF-4s as defined on 2026-12-04 reads the tensor alone: the zone is where the
+            % tensor CL is below 0.2 (confidence cl, hold_min 0.2), the buffer holds 18
+            % trusted nodes, a tract coming out of the zone is re-anchored only where the
+            % tensor axis lies within 0.6 rad of its heading, and it follows nothing in the
+            % zone. These are the schema defaults, so that algorithm: mmf alone and
+            % config/mmf_dti_march.yml run MMF-4s. Only MMF-4c reads the CSD peaks.
+            w = warning('off','all'); cw = onCleanup(@() warning(w));
+            S = nim_config_schema();
+            def = @(k) S(strcmp({S.path}, ['tractography.mmf.' k])).default;
+            tc.verifyEqual(def('hold'), 'march');
+            tc.verifyEqual(def('confidence'), 'cl');
+            tc.verifyEqual(def('hold_min'), 0.2);
+            tc.verifyEqual(def('hold_k'), 18);
+            tc.verifyEqual(def('agree_tol'), 0.6);
+            tc.verifyEqual(def('follow'), 'none');
+            o = nim_config_to_options(load_config_yaml(fullfile(tc.Root, 'config', 'mmf_dti_march.yml')));
+            tc.verifyEqual(o.mmf_hold, 'march');
+            tc.verifyEqual(o.mmf_confidence, 'cl');
+            tc.verifyEqual(o.mmf_hold_min, 0.2);
+            tc.verifyEqual(o.mmf_hold_k, 18);
+            tc.verifyEqual(o.mmf_agree_tol, 0.6);
+            tc.verifyEqual(o.mmf_follow, 'none');
+        end
+
+        function theMmf4cPresetIsMmfDtiMarchWithTheCsdPeaks(tc)
+            % config/mmf_dti_mmf4c.yml (2026-12-04) is MMF-4c on brain data: MMF-4s
+            % (config/mmf_dti_march.yml) whose zone and whose direction in the zone come
+            % from the CSD peaks (confidence csd_peaks with peak_ratio 0.5, follow
+            % csd_peaks), and nothing else. The ISMRM 2015 test of 2026-12-04 ran MMF-4c
+            % with these options.
+            w = warning('off','all'); cw = onCleanup(@() warning(w));
+            cm = load_config_yaml(fullfile(tc.Root, 'config', 'mmf_dti_march.yml'));
+            cc = load_config_yaml(fullfile(tc.Root, 'config', 'mmf_dti_mmf4c.yml'));
+            oc = nim_config_to_options(cc);
+            tc.verifyEqual(oc.mmf_hold, 'march');
+            tc.verifyEqual(oc.mmf_confidence, 'csd_peaks');
+            tc.verifyEqual(oc.mmf_peak_ratio, 0.5);
+            tc.verifyEqual(oc.mmf_follow, 'csd_peaks');
+            tc.verifyEqual(oc.mmf_follow_tol, 0.6);
+            tc.verifyEqual(oc.mmf_hold_k, 18);
+            tc.verifyEqual(oc.mmf_agree_tol, 0.6);
+            ow = nim_config_to_options(nim_config_apply_overrides(cm, ...
+                {'mmf.confidence=csd_peaks', 'mmf.peak_ratio=0.5', 'mmf.follow=csd_peaks'}));
+            tc.verifyEqual(oc, ow, 'mmf_dti_mmf4c must be mmf_dti_march with the CSD peaks for the zone and for the direction in it.');
+        end
+
         function infIsANumberOnlyWhereTheRangeAllowsIt(tc)
             % mmf.exit_tol and mmf.coast_max have the range [0, Inf] and the default Inf
             % (no cap; mmf.exit_tol, obsolete since 2026-11-23, is still read so that
             % existing configs load, and the tracker ignores it); inf, Inf and .inf are that number in a config and
-            % with --set, and a key with a finite range still rejects it.
+            % with --set, and a key with a finite range still rejects it. mmf.agree_tol
+            % (2026-12-02) has the same range; its default is 0.6 rad since 2026-12-04
+            % (MMF-4s; Inf until then), and Inf, no test, is still a value it takes.
             w = warning('off','all'); cw = onCleanup(@() warning(w));
             S = nim_config_schema();
             for key = {'tractography.mmf.exit_tol', 'tractography.mmf.coast_max', 'tractography.mmf.agree_tol'}   % agree_tol: 2026-12-02
                 e = S(strcmp({S.path}, key{1}));
-                tc.verifyEqual(e.default, Inf, key{1});
+                want = Inf; if strcmp(key{1}, 'tractography.mmf.agree_tol'), want = 0.6; end
+                tc.verifyEqual(e.default, want, key{1});
                 tc.verifyEqual(e.range, [0 Inf], key{1});
             end
             p = [tempname '.yml'];  c = onCleanup(@() delete(p));
@@ -197,11 +305,15 @@ classdef TestConfigSchema < matlab.unittest.TestCase
             cfg = load_config_yaml(p);
             tc.verifyEqual(cfg.tractography.mmf.exit_tol, Inf);
             tc.verifyEqual(cfg.tractography.mmf.coast_max, Inf);
-            tc.verifyEqual(cfg.tractography.mmf.agree_tol, Inf);
+            tc.verifyEqual(cfg.tractography.mmf.agree_tol, 0.6);
             c3 = nim_config_apply_overrides(cfg, {'mmf.agree_tol=0.5'});
             tc.verifyEqual(c3.tractography.mmf.agree_tol, 0.5);
             o3 = nim_config_to_options(c3);
             tc.verifyEqual(o3.mmf_agree_tol, 0.5);
+            c4 = nim_config_apply_overrides(cfg, {'mmf.agree_tol=inf'});
+            tc.verifyEqual(nim_config_to_options(c4).mmf_agree_tol, Inf);
+            fid = fopen(p,'w'); fprintf(fid, 'tractography:\n  mmf:\n    agree_tol: inf\n'); fclose(fid);
+            tc.verifyEqual(load_config_yaml(p).tractography.mmf.agree_tol, Inf);
             words = {'inf', 'Inf', '.inf'};
             for k = 1:numel(words)
                 fid = fopen(p,'w'); fprintf(fid, 'tractography:\n  mmf:\n    exit_tol: 0.5\n    coast_max: %s\n', words{k}); fclose(fid);

@@ -652,10 +652,12 @@ plus:
 | `mmf.gradient_delta` | `mmf_gradient_delta` | 1e-3 | Central-difference step (voxels) for the derivative of the interpolated principal axis |
 | `mmf.hold` | `mmf_hold` | `'march'` | `march` (MMF-4s, the default; `none` and `hold` are accepted too) — how a tract crosses degenerate data; reads `nim.eval`. See [MMF_TRACTOGRAPHY.md](MMF_TRACTOGRAPHY.md) |
 | `mmf.hold_min` | `mmf_hold_min` | 0.2 | Linear shape CL below which the data are degenerate |
-| `mmf.hold_k` | `mmf_hold_k` | 3 | Trusted nodes the coast starts from |
+| `mmf.hold_k` | `mmf_hold_k` | 18 | Trusted nodes the coast starts from, the buffer (18 since 2026-12-04, MMF-4s; 3 until then) |
 | `mmf.hold_guard` | `mmf_hold_guard` | 0.5 | Erosion radius of the confidence, voxels |
 | `mmf.coast_max` | `mmf_coast_max` | Inf | Longest coast, voxels of arc (Inf: no cap) |
-| `mmf.agree_tol` | `mmf_agree_tol` | Inf | With the scheme on, radians: a tract coming out of the zone is re-anchored only where the data's axis is within this angle of its heading, and coasts on through the trusted data elsewhere (Inf: always re-anchored; 2026-12-02) |
+| `mmf.agree_tol` | `mmf_agree_tol` | 0.6 | With the scheme on, radians: a tract coming out of the zone is re-anchored only where the data's axis is within this angle of its heading, and coasts on through the trusted data elsewhere (Inf: always re-anchored; 2026-12-02; the default 0.6 since 2026-12-04, MMF-4s, Inf until then) |
+| `mmf.follow` | `mmf_follow` | none | With the scheme on, what a tract follows inside the zone: `none` (it coasts on its buffer) or `csd_peaks` (with `march` and `mmf.confidence: csd_peaks` this is MMF-4c: at every node of the zone the frame is turned onto the CSD peak nearest the heading, where one lies within `follow_tol` of it, and the step from that node takes the curvature of the peak field; elsewhere the tract coasts). Needs `nim.peaks`, `nim.npeaks` and `nim.peak_w`, which step 2 provisions from `tractography.csd.*` (2026-12-03; named MMF-4c on 2026-12-04) |
+| `mmf.follow_tol` | `mmf_follow_tol` | 0.6 | With `mmf.follow: csd_peaks`, radians: the largest angle between the heading and a CSD peak at which the peak is followed |
 | `mmf.exit_tol` | `mmf_exit_tol` | Inf | Obsolete since 2026-11-23: accepted and ignored, whatever the value (a warning when finite); there is no exit test |
 | `mmf.exit_delay` | `mmf_exit_delay` | 0 | Obsolete since 2026-11-23: accepted and ignored, whatever the value (a warning when not 0); the coast ends at the first trusted node |
 | `mmf.seed_trusted` | `mmf_seed_trusted` | true | With the scheme on, `true` = a seed in the zone (confidence below `hold_min`) is not tracked (`seeds_skipped`: `zone`); `false` was the default on 2026-11-25 only |
@@ -679,14 +681,14 @@ when no seed was; since 2026-11-16 a non-finite connection no longer stops a tra
 which runs on straight through non-tissue, so `fa`, `outside_mask` and
 `outside_domain` no longer occur); `.mmf` (`order`, `mode`,
 `reanchor_tol`, `twist`, `max_turn_rad`, `gradient_delta`, `kernel`, the `mmf.hold`
-settings, `zone_fraction`, `reanchored_fraction`, `coasted_fraction`, `seeds_alive`,
+settings, `zone_fraction`, `reanchored_fraction`, `coasted_fraction`, `guided_fraction` (the share of the steps that end at a node of the zone that followed a CSD peak, `mmf.follow`), `seeds_alive`,
 `seeds_skipped` with `reason` / `count` of the seeds outside tissue or without
 a direction, and with `mmf.hold` and `mmf.seed_trusted` of those in the zone, `zone`); and, with `debug.trace`, `.trace` (per traced seed: `seed_index`,
 `seed_point`, and `forward` / `backward` records with the fields of the hinec
 record that `nim_track_diagnose` reads — `pos`, `dir` (the carried
 $\mathbf{e}_1$), `fa`, `h`, `chord`, `turn` in degrees, `flip` (always false),
 `n_steps`, `termination` — plus `drift` to the data's $\mathbf{e}_1$,
-`reanchored`, `kappa`, `s`, `coasted` and `confidence`; a skipped seed has a
+`reanchored`, `kappa`, `s`, `coasted`, `guided` and `confidence`; a skipped seed has a
 zero-step record with its reason).
 
 ### Tractography support functions

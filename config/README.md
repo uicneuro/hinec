@@ -113,7 +113,7 @@ stay directly comparable.
 |------------|-------------------|-------------------|
 | **standard** (FACT) | `standard_dti.yml` | — *(FACT is DTI-only)* |
 | **hinec** (interpolated) | `hinec_dti.yml` (+ variants below) | `hinec_csd.yml` |
-| **mmf** (moving frames) | `mmf_dti_march.yml` | — *(DTI only; `csd` is rejected)* |
+| **mmf** (moving frames) | `mmf_dti_march.yml` (MMF-4s), `mmf_dti_mmf4c.yml` (MMF-4c) | — *(DTI only; `csd` is rejected)* |
 
 - `standard_dti` — FACT, discrete voxel tensors, no interpolation. Deterministic baseline.
 - `hinec_dti` / `hinec_csd` — interpolated streamlines, trajectory-dependent
@@ -130,7 +130,18 @@ stay directly comparable.
   floor `mmf.hold_min` belongs to the dataset: the tracker warns when it marks more
   than 40% of the tissue.
   MMF-4s (`mmf.hold: march`, `mmf.reanchor_tol` 0.2 rad) is also the schema default:
-  it is what `algorithm: mmf` runs in a config that sets neither key.
+  it is what `algorithm: mmf` runs in a config that sets neither key. Since 2026-12-04
+  MMF-4s reads the tensor alone and its buffer and rule are schema defaults too: the
+  zone where the tensor CL is below 0.2 (`mmf.confidence: cl`, `mmf.hold_min` 0.2), a
+  buffer of 18 trusted nodes (`mmf.hold_k`), and after a coast a re-anchoring only
+  where the tensor axis lies within 0.6 rad of the heading (`mmf.agree_tol`).
+- `mmf_dti_mmf4c` — MMF-4c (2026-12-04): `mmf_dti_march` whose zone and whose direction
+  in the zone come from the CSD peaks. The zone is where a voxel has two or more CSD
+  peaks that count (`mmf.confidence: csd_peaks`, `mmf.peak_ratio` 0.5); inside it the
+  tract follows the CSD peak nearest its heading where one lies within
+  `mmf.follow_tol` (0.6 rad) of it (`mmf.follow: csd_peaks`), and coasts on its buffer
+  elsewhere. Step 2 fits the CSD peaks from `tractography.csd.*` and caches them beside
+  the nim.
 
 > These are **generic** tracker configs: one `algorithm`/`field` pair each,
 > schema defaults everywhere else. They are *not* the setup the ISMRM-2015 scores
@@ -173,15 +184,14 @@ The number then lives in `scoring/renauld2023/bundle.txt`, not in `mean_f1` — 
 ladders of [docs/CONVERGENCE.md](../docs/CONVERGENCE.md); it is cited by name in the
 report, so neither it nor `ismrm_wholebrain.yml` is renamed.
 
-### The FiberCup scored config — `fibercup_mmf4s.yml`  (for `run_tractography.sh`)
+### The FiberCup scored configs — `fibercup_mmf4s.yml` and `fibercup_mmf4c.yml`  (for `run_tractography.sh`)
 
-MMF-4s on the FiberCup phantom as adopted on 2026-12-03, the config behind the
-FiberCup numbers of [docs/MMF_TRACTOGRAPHY.md](../docs/MMF_TRACTOGRAPHY.md): the hold
-confidence from the CSD peaks (`mmf.confidence: csd_peaks`, `mmf.peak_ratio` 0.5),
-`mmf.hold_min` 0.2, a buffer of 18 nodes (`mmf.hold_k`), the re-anchor rule at 0.6 rad
-(`mmf.agree_tol`), tracking in the plane (`planar: xy`), 49 seeds per voxel,
-`termination.fa_min` 0.03 and no removal of short tracts. It runs on the nim that
-`fibercup.yml` builds and needs no `--set`:
+MMF-4s on the FiberCup phantom as defined on 2026-12-04, the config behind the
+FiberCup numbers of [docs/MMF_TRACTOGRAPHY.md](../docs/MMF_TRACTOGRAPHY.md): the zone of
+the tensor CL (`mmf.confidence: cl`, since 2026-12-05), `mmf.hold_min` 0.2, a buffer of
+18 nodes (`mmf.hold_k`), the re-anchor rule at 0.6 rad (`mmf.agree_tol`), tracking in
+the plane (`planar: xy`), 49 seeds per voxel, `termination.fa_min` 0.03 and no removal
+of short tracts. It runs on the nim that `fibercup.yml` builds and needs no `--set`:
 
 ```bash
 ./bin/run_tractography.sh fibercup_mmf4s --source data/fibercup/hinec_pipeline/fibercup.mat
@@ -189,8 +199,30 @@ python3 scripts/fibercup_score.py <run dir>
 ```
 
 Its header gives the `--set` lines of the two baselines of the comparison (RK4 and
-MMF-4a), which run from `fibercup.yml`. These are settings of this phantom; the schema
-defaults (`hold_k` 3, `agree_tol` inf, `confidence` cl) are not changed by it.
+MMF-4a), which run from `fibercup.yml`. These are settings of this phantom; its buffer
+(18 nodes) and its rule (0.6 rad) are the schema defaults of MMF-4s since 2026-12-04.
+Until 2026-12-04 the config had the zone of the CSD peaks (`mmf.confidence: csd_peaks`,
+`mmf.peak_ratio` 0.5), the FiberCup setting of 2026-12-03 on which the earlier FiberCup
+scores were measured; that setting is `fibercup_mmf4s --set mmf.confidence=csd_peaks`.
+On this phantom CL is below 0.2 in 76% of the tissue, so MMF-4s with the CL zone tracks
+few seeds and leaves most of its tracts without a connection.
+
+`fibercup_mmf4c.yml` is the same config with the zone of the CSD peaks and
+`mmf.follow: csd_peaks`, which makes it **MMF-4c** (2026-12-04): inside untrusted data a
+tract follows the CSD peak nearest its heading, where one lies within `mmf.follow_tol`
+(0.6 rad, the schema default) of it, instead of coasting on its buffer. It gives the
+same options as `fibercup_mmf4s` with `--set mmf.confidence=csd_peaks --set
+mmf.follow=csd_peaks`:
+
+```bash
+./bin/run_tractography.sh fibercup_mmf4c --source data/fibercup/hinec_pipeline/fibercup.mat
+python3 scripts/fibercup_score.py <run dir>
+```
+
+A test of this phantom runs the four schemes side by side, RK4, MMF-4a, MMF-4s and
+MMF-4c, and compares them on the seeds that both zones trust (MMF-4s and MMF-4c track
+only the seeds in trusted data). The schema default of `mmf.follow` stays `none`. On
+brain data MMF-4c is `mmf_dti_mmf4c.yml`.
 
 ### Dataset configs — `<dataset>[_variant].yml`  (for `run_hinec.sh`)
 
@@ -308,8 +340,14 @@ tractography:
     hold_min: 0.2            # linear shape CL below which the data are degenerate
     coast_max: 12            # voxels of arc; a longer coast stops the tract
                              # (default inf: no cap)
-    agree_tol: inf           # radians; after a coast, re-anchor only where the data's axis is within
-                             # this angle of the heading, and coast on elsewhere (default inf: always re-anchor)
+    hold_k: 18               # trusted nodes of the buffer the coast starts from (default 18, MMF-4s)
+    agree_tol: 0.6           # radians; after a coast, re-anchor only where the data's axis is within
+                             # this angle of the heading, and coast on elsewhere (default 0.6, MMF-4s;
+                             # inf: always re-anchor)
+    follow: none             # inside the zone: none (coast on the buffer, the default) or csd_peaks
+                             # (MMF-4c, with confidence csd_peaks: follow the CSD peak nearest the heading where one lies within
+                             # follow_tol of it, and coast elsewhere)
+    follow_tol: 0.6          # radians; the largest angle between the heading and a peak that is followed
     # exit_tol: 0.5          # obsolete since 2026-11-23: ignored, there is no exit
                              # test (a tract leaving the zone is always re-anchored)
     seed_trusted: true       # true: with hold or march, a seed in the zone is not tracked
