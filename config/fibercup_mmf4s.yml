@@ -1,15 +1,16 @@
-# fibercup_mmf4s — MMF-4s on the FiberCup phantom, the setting adopted on 2026-12-03.
+# fibercup_mmf4s — MMF-4s on the FiberCup phantom, as defined on 2026-12-04.
 #
-# The scored config of FiberCup: the run that is compared with RK4, with MMF-4a and
-# with Table I of Aydogan and Shi 2021 (IEEE TMI 40(2)). It tracks on the nim that
-# config/fibercup.yml builds and needs no --set:
+# The scored config of FiberCup: the run that is compared with RK4, with MMF-4a, with
+# MMF-4c (config/fibercup_mmf4c.yml) and with Table I of Aydogan and Shi 2021 (IEEE TMI
+# 40(2)). It tracks on the nim that config/fibercup.yml builds and needs no --set:
 #
 #   ./bin/run_tractography.sh fibercup_mmf4s --source data/fibercup/hinec_pipeline/fibercup.mat
 #   python3 scripts/fibercup_score.py <run dir>
 #
 # It is the tractography block of config/fibercup.yml with the protocol of the
-# comparison and the hold scheme as decided from the tests of 2026-11-27 to
-# 2026-12-03 (docs/MMF_TRACTOGRAPHY.md, "The FiberCup setting"):
+# comparison and MMF-4s as defined on 2026-12-04, with the buffer and the re-anchor
+# rule that the tests of 2026-11-27 to 2026-12-03 selected (docs/MMF_TRACTOGRAPHY.md,
+# "The FiberCup setting" and "MMF-4s with the CL zone on FiberCup"):
 #
 #   seeding.density 49         100 499 seeds (2 051 tissue voxels x 49), against the
 #                              100 000 streamlines of the paper
@@ -17,16 +18,29 @@
 #   termination.min_arc 0      2026-11-10: a floor well below the phantom's FA (median
 #                              about 0.15) and no removal of short tracts, as in the paper
 #   termination.angle_max 0    no angle criterion (MMF-4s)
-#   mmf.confidence csd_peaks,  the tensor CL does not single out the crossings of this
-#   mmf.peak_ratio 0.5         phantom; the number of CSD peaks does (2026-11-27, 2026-12-02)
+#   mmf.confidence cl          the zone of the tensor CL: MMF-4s reads the tensor alone
+#                              (since 2026-12-05; until then this config had the zone of
+#                              the CSD peaks, see below)
 #   mmf.hold_min 0.2           the one confidence floor kept since 2026-12-03 (0.1 was run
 #                              beside it until then)
 #   mmf.hold_k 18              a buffer of 18 trusted nodes, 3 voxels of path at this step
 #   mmf.agree_tol 0.6          after a coast, re-anchor only where the tensor axis is
 #                              within 0.6 rad (34 degrees) of the heading
+#   mmf.peak_ratio 0.5,        read only with the zone of the CSD peaks and by MMF-4c
+#   tractography.csd.*         (config/fibercup_mmf4c.yml): a peak counts when its weight
+#                              is at least half of the largest of its voxel
 #
-# These are settings of this phantom. The schema defaults (hold_k 3, agree_tol inf,
-# confidence cl) are unchanged, and none of the three is tested on brain data.
+# The FiberCup setting of 2026-12-03, on which the FiberCup scores of 2026-12-03 and
+# 2026-12-04 were measured, is this config with the zone of the CSD peaks:
+#
+#   ./bin/run_tractography.sh fibercup_mmf4s --source <nim> --set mmf.confidence=csd_peaks
+#
+# The tensor CL does not single out the crossings of this phantom: it is below 0.2 in
+# 76% of its tissue, the tracker warns that at this floor the zone is the tissue rather
+# than its crossings, and MMF-4s tracks 12 066 of the 100 499 seeds and leaves 88% of its
+# tracts without a connection (2026-12-05; with the CSD-peak zone 39 383 seeds and 82%).
+# These are settings of this phantom; the buffer of 18 nodes and the rule at 0.6 rad are
+# the schema defaults of MMF-4s since 2026-12-04, and only hold_min 0.2 is run.
 #
 # The two baselines of the comparison, as they were run on the same nim:
 #   RK4     ./bin/run_tractography.sh fibercup --source <nim> --set termination.fa_min=0.03 \
@@ -70,6 +84,6 @@ tractography:
     hold: march
     hold_min: 0.2
     hold_k: 18
-    confidence: csd_peaks
-    peak_ratio: 0.5
+    confidence: cl          # MMF-4s reads the tensor alone (definitions of 2026-12-04)
+    peak_ratio: 0.5         # for the CSD-peak zone (--set mmf.confidence=csd_peaks) and MMF-4c
     agree_tol: 0.6
