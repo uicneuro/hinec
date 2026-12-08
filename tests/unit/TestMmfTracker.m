@@ -1566,6 +1566,42 @@ classdef TestMmfTracker < matlab.unittest.TestCase
             tc.verifyTrue(any(Cg.march.forward.coasted) || any(Cg.march.backward.coasted), 'the seed in the zone coasts after the grace');
             tc.verifyEqual(Tg.march, Tg.hold, 'AbsTol', 1e-10, 'march = hold from grace nodes in the zone (no sigma)');
         end
+        function aSeedInTheZoneFollowsTheDataUntilTrusted(tc)
+            % mmf.seed_follow (2026-12-08): every seed is tracked, whatever mmf.seed_trusted; a
+            % tract seeded in the zone reads the data (no node coasted) until its first node whose
+            % confidence is at least hold_min, and the scheme applies by the confidence from
+            % there; a seed in trusted data is unaffected.
+            [nim, ~, phi] = tc.spiralNim(pi/2);
+            nim = tc.degenerate(nim, phi > deg2rad(60) & phi < deg2rad(80));
+            seed = false(size(nim.FA));
+            seed(round(tc.C + 15), round(tc.C), 5) = true;              % phi = 0: trusted
+            seed(36, 45, 5) = true;                                      % phi = 69 deg, r = 15.5: in the zone
+            for scheme = {'hold', 'march'}
+                o = tc.holdOpts(scheme{1}); o.seed_mask = seed; o.trace = true; o.trace_max = 0;
+                evalc('[T0, meta0] = nim_tractography_mmf(nim, o);');   % seed_trusted (the default): the zone seed is skipped
+                tc.verifyEqual(meta0.mmf.seeds_alive, 1, scheme{1});
+                o.mmf_seed_follow = true;
+                evalc('[T, meta] = nim_tractography_mmf(nim, o);');
+                evalc('nim_check_tracker_output(T, meta);');
+                tc.assertNumElements(T, 2, scheme{1});
+                tc.verifyEmpty(meta.mmf.seeds_skipped.reason, scheme{1});
+                tc.verifyTrue(meta.mmf.seed_follow, scheme{1});
+                for d = {'forward', 'backward'}
+                    rz = meta.trace(2).(d{1});
+                    tc.verifyLessThan(rz.confidence(1), meta.mmf.hold_min, [scheme{1} ' ' d{1}]);
+                    j = find(rz.confidence >= meta.mmf.hold_min, 1);     % the first trusted node
+                    if isempty(j), j = numel(rz.confidence) + 1; end
+                    tc.verifyFalse(any(rz.coasted(1:j-1)), [scheme{1} ' ' d{1} ': the data read until the first trusted node']);
+                    after = j + find(rz.confidence(j+1:end) < meta.mmf.hold_min, 1);
+                    if ~isempty(after)
+                        tc.verifyTrue(rz.coasted(after), [scheme{1} ' ' d{1} ': the zone again after it coasts']);
+                    end
+                end
+                tc.verifyEqual(T{1}, T0{1}, 'AbsTol', 1e-12, [scheme{1} ': the trusted seed is unaffected']);
+                o.mmf_seed_grace = 0.25;
+                tc.verifyError(@() nim_tractography_mmf(nim, o), 'mmf:hold', 'not with seed_grace');
+            end
+        end
         function algorithmMmfAloneIsMMF4s(tc)
             % The schema defaults of tractography.mmf are those of MMF-4s (hold: march,
             % reanchor_tol 0.2 rad, and since 2026-12-04 confidence cl, hold_k 18 and

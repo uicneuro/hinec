@@ -238,6 +238,16 @@ function [tracts, frames, info] = advanceFrame(w, mf, dom, seeds, dir0, h, smax,
 %                 holds in a rotation-minimizing frame, so m = 3 needs 'Twist'
 %                 'zero'; 'HoldTwist' and 'HoldDivergence' 'hold' are not
 %                 defined for it.
+%       'SeedFollow'
+%                 the hold scheme (2026-12-08): true = a tract whose seed is
+%                 in the untrusted region (finite confidence below 'HoldMin')
+%                 reads the data like the scheme without the hold (MMF-4a)
+%                 from the seed until its first node whose own confidence is
+%                 at least 'HoldMin'; from that node on the hold scheme
+%                 applies as usual. The nodes before it are not trusted: they
+%                 do not enter the buffer, which starts at that node. No data
+%                 (NaN) stays untrusted. A seed in trusted data is not
+%                 affected. Default false. Not with 'SeedGrace' > 0.
 %       'SeedGrace'
 %                 the hold scheme: arc length from the seed, in domain units,
 %                 over which the data are read whatever their confidence
@@ -484,6 +494,7 @@ reanchorTol = 1e-3;
 % exitTol    = Inf;          % obsolete 2026-11-23: no exit test whatever 'ExitTol' is (was: the test on leaving the zone, Inf: none)
 confidence = [];             % the hold scheme: confidence of the data (handle or nodal field)
 holdMin    = 0.2;
+seedFollow = false;          % the hold scheme: a seed in the zone reads the data until its first trusted node ('SeedFollow', 2026-12-08)
 seedGrace  = 0;              % the hold scheme: arc length from the seed over which the data are read whatever the confidence ('SeedGrace', 2026-11-25)
 holdK      = 3;
 holdCap    = Inf;
@@ -530,6 +541,11 @@ for n = 1:2:numel(varargin)
         case 'holdmin'
             validateattributes(val, {'numeric'}, {'scalar', 'real', 'nonnan'}, 'advanceFrame', '''HoldMin''');
             holdMin = double(val);
+        case 'seedfollow'
+            if ~(islogical(val) || isnumeric(val)) || ~isscalar(val)
+                error('advanceFrame:badOptions', '''SeedFollow'' must be true or false.');
+            end
+            seedFollow = logical(val);
         case 'seedgrace'
             validateattributes(val, {'numeric'}, {'scalar', 'real', 'nonnegative', 'nonnan'}, 'advanceFrame', '''SeedGrace''');
             seedGrace = double(val);
@@ -644,6 +660,9 @@ useGuide = ~isempty(guide);                           % 'Guide' (2026-12-03): th
 if useGuide && ~useHold
     error('advanceFrame:badOptions', '''Guide'' belongs to the hold scheme: give ''Confidence'' as well.');
 end
+if seedFollow && seedGrace > 0
+    error('advanceFrame:badOptions', '''SeedFollow'' and ''SeedGrace'' > 0 do not go together: give one of them.');
+end
 liftCL  = [];                                         % 'SeedGrace': the confidence with finite values below the floor raised to it
 if useHold && seedGrace > 0
     liftCL = @(X) graceLift(evalCL(X), holdMin);
@@ -740,13 +759,14 @@ if useHold
 else
     c0 = NaN(nseed, 1);
 end
+follow = useHold & seedFollow & isfinite(c0(:)) & ~(c0(:) >= holdMin);   % 'SeedFollow': the tract reads the data until its first trusted node
 for k = 1:nseed
     tracts{k} = X(k, :);
     frames{k} = E(k, :, :);
     drift{k}  = 0;
     reanch{k} = false;
     confid{k} = c0(k);
-    coasted{k} = useHold && ~(c0(k) >= holdMin) && ~(seedGrace > 0 && isfinite(c0(k)));   % no data (NaN) counts as the zone (2026-11-24); the seed is in the grace ('SeedGrace')
+    coasted{k} = useHold && ~(c0(k) >= holdMin) && ~(seedGrace > 0 && isfinite(c0(k))) && ~follow(k);   % no data (NaN) counts as the zone (2026-11-24); the seed is in the grace ('SeedGrace')
     guided{k}  = false;                                 % a seed is never guided: its heading is the caller's
 end
 active = true(nseed, 1);
@@ -764,6 +784,11 @@ for n = 1:nstep
         gC = -Inf;                              % 'SeedGrace': the stages at abscissa c <= gC of the step lie in the grace
         if ~isempty(liftCL), gC = (seedGrace - sA) / h; end
         endGrace = gC >= 1 - 1e-9;              % the end node in the grace
+        fR = follow(idx);                       % 'SeedFollow': rows still reading the data from their seed in the zone
+        stepLift = liftCL;
+        if any(fR)                              % their stages read the confidence lifted to the floor: the data's connection (MMF-4a)
+            stepLift = @(Xs) liftRows(evalCL(Xs), fR, holdMin);  gC = Inf;
+        end
         [sgM, dvM, blM] = sigmaFcn(Xa, Ea);     % the data's transverse component (and block, divergence term) at the start nodes
         graceLow = false(numel(idx), 1);        % 'SeedGrace': start nodes in the grace whose own confidence is untrusted (2026-11-25)
         if gC >= -1e-9, cA = evalCL(Xa(:, 1:expdim)); graceLow = ~(cA(:) >= holdMin); end
@@ -794,12 +819,16 @@ for n = 1:nstep
         end
         forcedS = disag(idx);                   % rows whose coast goes on in trusted data that disagree with their heading ('AgreeTol', 2026-12-02; 'ExitDelay', which forced rows too, is obsolete since 2026-11-23)
         % forcedS = grace(idx) > 0;             % rows still coasting beyond the zone's edge ('ExitDelay')
-        [Xn, En, Om1, maxRot, zoneS] = lieStep(Xa, Ea, h, order, omegaFcn, evalCL, holdMin, holdOm, expdim, forcedS, liftCL, gC);
+        [Xn, En, Om1, maxRot, zoneS] = lieStep(Xa, Ea, h, order, omegaFcn, evalCL, holdMin, holdOm, expdim, forcedS, stepLift, gC);
         zoneD = zoneS;                          % the start node coasts, by the confidence or held by 'AgreeTol' (counts towards 'CoastMax')
         % zoneD = zoneS & ~forcedS;             % 'ExitDelay': the start node is degenerate by the confidence
         cE = evalCL(Xn(:, 1:expdim));           % confidence at the end of the step
         zoneC = ~(cE >= holdMin);               % the end node is degenerate by the confidence, or has no data (2026-11-24)
         if endGrace, zoneC = ~isfinite(cE); end % in the grace ('SeedGrace'): only no data is untrusted
+        if any(fR)                              % 'SeedFollow': only no data is untrusted, and the follow ends at the first trusted node
+            zoneC(fR) = ~isfinite(cE(fR));
+            follow(idx(fR & cE(:) >= holdMin)) = false;
+        end
         zoneE = zoneC;                          % the end node coasts where it is degenerate ('ExitDelay' obsolete 2026-11-23)
         % g = grace(idx);                       % 'ExitDelay': the coast goes on beyond the zone's edge
         % g(zoneS & ~zoneC & g == 0) = exitDelay + 1;    % the edge is reached: exitDelay more steps of coast
@@ -811,7 +840,7 @@ for n = 1:nstep
     else
         [Xn, En, Om1, maxRot] = lieStep(Xa, Ea, h, order, omegaFcn);
         zoneS = false(numel(idx), 1);  zoneE = zoneS;  zoneD = zoneS;  cE = NaN(numel(idx), 1);
-        sgS = NaN(numel(idx), 1);  gS = zoneS;
+        sgS = NaN(numel(idx), 1);  gS = zoneS;  fR = zoneS;
     end
     Eb = En;                                    % the transported frames, before any re-anchoring
     dr = NaN(numel(idx), 1);                    % drift of the transported heading at Xn
@@ -873,7 +902,7 @@ for n = 1:nstep
             else                                                       % (the steps of 'ExitDelay', obsolete, neither counted nor reset)
                 coast(k) = 0;
             end
-            if ~zoneS(q) && ~forcedS(q) && isfinite(maxRot(q)) && th(q) <= holdCap   % a trusted node enters the ring
+            if ~zoneS(q) && ~forcedS(q) && ~fR(q) && isfinite(maxRot(q)) && th(q) <= holdCap   % a trusted node enters the ring (not one read by 'SeedFollow')
                 slot = mod(hcount(k), holdK) + 1;
                 hbuf(k, slot, :, :) = Om1(q, :, :);
                 sbuf(k, slot, :, :) = blM(q, :, :);  dbuf(k, slot) = dvM(q);  abuf(k, slot) = sA;
@@ -1058,6 +1087,12 @@ end
 function f = pickCL(inGrace, liftCL, evalCL)
 % the confidence of a stage: lifted in the grace of the seed ('SeedGrace')
 if inGrace, f = liftCL; else, f = evalCL; end
+end
+
+function c = liftRows(c, rows, holdMin)
+% 'SeedFollow': the confidence of the given rows with finite values below the floor raised to it
+c = c(:);
+c(rows(:) & isfinite(c) & c < holdMin) = holdMin;
 end
 
 function c = graceLift(c, holdMin)

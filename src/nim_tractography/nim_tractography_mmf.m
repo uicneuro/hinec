@@ -258,6 +258,10 @@ function [tracks, meta] = nim_tractography_mmf(nim, options)
 %                      'map' (2026-11-27): the volume in mmf_confidence_file
 %                      (NIfTI, or MAT with a variable 'confidence'), on the
 %                      dataset grid, e.g. 1 = trusted, 0 = a known crossing
+%   mmf_seed_follow    with mmf_hold, true = every seed is tracked (whatever
+%                      mmf_seed_trusted) and a seed in the zone reads the data
+%                      like MMF-4a until its first trusted node (advanceFrame
+%                      'SeedFollow', 2026-12-08; default false)
 %   mmf_seed_grace     with mmf_hold, voxels of arc from the seed over which each
 %                      half-track reads the data whatever the confidence (default
 %                      0 = none; with seed_trusted false a seed in the zone then
@@ -401,6 +405,13 @@ end
 seed_grace   = o('mmf_seed_grace', 0);                  % the schema default (tractography.mmf.seed_grace; 0.25 on 2026-11-25 only)
 if ~(isnumeric(seed_grace) && isscalar(seed_grace) && isreal(seed_grace) && seed_grace >= 0 && isfinite(seed_grace))
     error('mmf:hold', 'nim_tractography_mmf: tractography.mmf.seed_grace must be a finite number >= 0 (voxels).');
+end
+seed_follow  = logical(o('mmf_seed_follow', false));    % the schema default (tractography.mmf.seed_follow, 2026-12-08)
+if use_hold && seed_follow
+    if seed_grace > 0
+        error('mmf:hold', 'nim_tractography_mmf: tractography.mmf.seed_follow and seed_grace > 0 do not go together.');
+    end
+    seed_trusted = false;                               % every seed is tracked: those in the zone follow the data until their first trusted node
 end
 maxTurn = deg2rad(nim_angle_limit(options.angle_thresh, h));   % min(angle_max*h, 90) deg per step; Inf disables
 angle_off = ~isfinite(maxTurn);
@@ -558,7 +569,7 @@ names = [reason_names(), {'zone'}];             % why a seed is skipped: e1_at's
 hold_args = {};
 if use_hold
     hold_args = {'Confidence', @(X) confidence_at(X, fld), 'HoldMin', hold_min, 'HoldK', hold_k, 'HoldCurvature', hold_mode, ...
-                 'CoastMax', round(coast_max / h), 'SeedGrace', seed_grace, 'AgreeTol', agree_tol};   % 'ExitTol', exit_tol, 'ExitDelay', round(exit_delay / h): obsolete 2026-11-23
+                 'CoastMax', round(coast_max / h), 'SeedGrace', seed_grace, 'SeedFollow', seed_follow, 'AgreeTol', agree_tol};   % 'ExitTol', exit_tol, 'ExitDelay', round(exit_delay / h): obsolete 2026-11-23
     if use_follow
         hold_args = [hold_args, {'Guide', @(X, V) peak_guide_at(X, V, fld), 'GuideTol', follow_tol}];
     end
@@ -567,6 +578,9 @@ if use_hold
         ifelse(strcmp(confidence, 'csd_peaks'), sprintf('confidence csd_peaks (1 for one CSD peak, peak_ratio %g)', peak_ratio), ifelse(strcmp(confidence, 'map'), sprintf('confidence map %s', confidence_file), 'CL')), hold_min, 100 * zone_fraction, hold_guard, hold_k, ...
         ifelse(isfinite(coast_max), sprintf('at most %.3g voxels of arc', coast_max), 'no cap of the coast'), ...
         ifelse(seed_grace > 0, sprintf('no exit test, the data read for %.3g voxel from every seed (seed_grace)', seed_grace), 'no exit test'));
+    if seed_follow
+        fprintf('MMF: seed_follow: every seed is tracked; a tract seeded in the zone reads the data like MMF-4a until its first node with confidence at least %.3g, and the scheme applies from there\n', hold_min);
+    end
     if isfinite(agree_tol)
         fprintf('MMF: agree_tol %.3g rad (%.1f deg): after a coast the tract is re-anchored only where the data''s axis is within that angle of its heading, and coasts on elsewhere\n', ...
             agree_tol, rad2deg(agree_tol));
@@ -701,7 +715,7 @@ meta.n_seeds     = n_seeds;
 meta.mmf = struct('order', order, 'mode', mode, 'reanchor_tol', rtol, 'twist', 'zero', 'planar', plane, ...
                   'max_turn_rad', ifelse(angle_off, Inf, maxTurn), 'gradient_delta', delta, 'connection', conn, 'kernel', kernel, ...
                   'hold', hold_mode, 'hold_min', hold_min, 'hold_k', hold_k, 'hold_guard', hold_guard, 'zone_fraction', zone_fraction, ...
-                  'coast_max', coast_max, 'agree_tol', ifelse(use_hold, agree_tol, Inf), 'coasted_on_fraction', n_on / max(n_st, 1), 'follow', ifelse(use_hold, follow, 'none'), 'follow_tol', follow_tol, 'guided_fraction', n_gu / max(n_st, 1), 'seed_trusted', seed_trusted, 'seed_grace', ifelse(use_hold, seed_grace, 0), 'mask_stop', mask_stop, 'fa_stop', fa_stop, 'confidence', ifelse(use_hold, confidence, 'none'), 'peak_ratio', peak_ratio, 'confidence_file', ifelse(use_hold && strcmp(confidence, 'map'), confidence_file, ''), ...
+                  'coast_max', coast_max, 'agree_tol', ifelse(use_hold, agree_tol, Inf), 'coasted_on_fraction', n_on / max(n_st, 1), 'follow', ifelse(use_hold, follow, 'none'), 'follow_tol', follow_tol, 'guided_fraction', n_gu / max(n_st, 1), 'seed_trusted', seed_trusted, 'seed_follow', use_hold && seed_follow, 'seed_grace', ifelse(use_hold, seed_grace, 0), 'mask_stop', mask_stop, 'fa_stop', fa_stop, 'confidence', ifelse(use_hold, confidence, 'none'), 'peak_ratio', peak_ratio, 'confidence_file', ifelse(use_hold && strcmp(confidence, 'map'), confidence_file, ''), ...
                   'reanchored_fraction', n_re / max(n_st, 1), 'coasted_fraction', n_co / max(n_st, 1), 'seeds_alive', nnz(alive_seed), ...
                   'seeds_skipped', struct('reason', {reshape(names(has), [], 1)}, 'count', {skipped_cnt(has)}));
 tt = term(alive_seed, :); tt = tt(:); tt = tt(~cellfun(@isempty, tt));
