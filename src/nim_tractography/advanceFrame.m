@@ -248,6 +248,16 @@ function [tracts, frames, info] = advanceFrame(w, mf, dom, seeds, dir0, h, smax,
 %                 do not enter the buffer, which starts at that node. No data
 %                 (NaN) stays untrusted. A seed in trusted data is not
 %                 affected. Default false. Not with 'SeedGrace' > 0.
+%       'SeedHeading'
+%                 with 'SeedFollow' and 'Guide' (2026-12-08, scheme 1 of
+%                 MMF-4c): [nseed x spacedim], a direction for each seed (NaN
+%                 rows: none). A seed in the zone with a direction starts with
+%                 its e_1 turned onto it (the caller gives the largest CSD
+%                 peak) and follows the guide like a tract inside the zone;
+%                 where the guide has no direction within 'GuideTol' it reads
+%                 the data as with 'SeedFollow' alone, and takes the guide
+%                 again at the next node of the zone that has one. All this
+%                 until its first trusted node.
 %       'SeedGrace'
 %                 the hold scheme: arc length from the seed, in domain units,
 %                 over which the data are read whatever their confidence
@@ -495,6 +505,7 @@ reanchorTol = 1e-3;
 confidence = [];             % the hold scheme: confidence of the data (handle or nodal field)
 holdMin    = 0.2;
 seedFollow = false;          % the hold scheme: a seed in the zone reads the data until its first trusted node ('SeedFollow', 2026-12-08)
+seedHead   = [];             % 'SeedHeading' (2026-12-08): the starting direction of a seed in the zone that follows the guide
 seedGrace  = 0;              % the hold scheme: arc length from the seed over which the data are read whatever the confidence ('SeedGrace', 2026-11-25)
 holdK      = 3;
 holdCap    = Inf;
@@ -546,6 +557,8 @@ for n = 1:2:numel(varargin)
                 error('advanceFrame:badOptions', '''SeedFollow'' must be true or false.');
             end
             seedFollow = logical(val);
+        case 'seedheading'
+            seedHead = double(val);
         case 'seedgrace'
             validateattributes(val, {'numeric'}, {'scalar', 'real', 'nonnegative', 'nonnan'}, 'advanceFrame', '''SeedGrace''');
             seedGrace = double(val);
@@ -753,6 +766,7 @@ coast   = zeros(nseed, 1);                  % consecutive steps started in the z
 disag   = false(nseed, 1);                  % hold scheme: the tract coasts on at a trusted node whose data disagree with its heading ('AgreeTol', 2026-12-02)
 guided  = cell(nseed, 1);                   % 'Guide' (2026-12-03): the node lies in the zone and its frame was turned onto the guide
 guidedN = false(nseed, 1);                  % 'Guide': the current node of the tract is guided
+useSH   = ~isempty(seedHead);               % 'SeedHeading' (scheme 1 of MMF-4c): follow rows try the guide first
 % grace   = zeros(nseed, 1);                % steps of coast left beyond the zone's edge ('ExitDelay', obsolete 2026-11-23)
 if useHold
     c0 = evalCL(X(:, 1:expdim));
@@ -768,6 +782,20 @@ for k = 1:nseed
     confid{k} = c0(k);
     coasted{k} = useHold && ~(c0(k) >= holdMin) && ~(seedGrace > 0 && isfinite(c0(k))) && ~follow(k);   % no data (NaN) counts as the zone (2026-11-24); the seed is in the grace ('SeedGrace')
     guided{k}  = false;                                 % a seed is never guided: its heading is the caller's
+end
+if ~isempty(seedHead)                       % 'SeedHeading': a seed in the zone that starts on the guide's direction
+    if ~(seedFollow && useGuide)
+        error('advanceFrame:badOptions', '''SeedHeading'' needs ''SeedFollow'' and ''Guide''.');
+    end
+    if size(seedHead, 1) ~= nseed || size(seedHead, 2) ~= spacedim
+        error('advanceFrame:badOptions', '''SeedHeading'' must be [nseed x %d].', spacedim);
+    end
+    hasH = find(follow & all(isfinite(seedHead), 2));
+    for k = reshape(hasH, 1, [])
+        E(k, :, :) = turnOnto(E(k, :, :), seedHead(k, :));
+        frames{k}  = E(k, :, :);
+    end
+    guidedN(hasH) = true;
 end
 active = true(nseed, 1);
 nstep  = ceil(smax / h);
@@ -785,9 +813,10 @@ for n = 1:nstep
         if ~isempty(liftCL), gC = (seedGrace - sA) / h; end
         endGrace = gC >= 1 - 1e-9;              % the end node in the grace
         fR = follow(idx);                       % 'SeedFollow': rows still reading the data from their seed in the zone
+        fL = fR & ~guidedN(idx);                % of those, the rows that read the data (not on the guide: 'SeedHeading')
         stepLift = liftCL;
-        if any(fR)                              % their stages read the confidence lifted to the floor: the data's connection (MMF-4a)
-            stepLift = @(Xs) liftRows(evalCL(Xs), fR, holdMin);  gC = Inf;
+        if any(fL)                              % their stages read the confidence lifted to the floor: the data's connection (MMF-4a)
+            stepLift = @(Xs) liftRows(evalCL(Xs), fL, holdMin);  gC = Inf;
         end
         [sgM, dvM, blM] = sigmaFcn(Xa, Ea);     % the data's transverse component (and block, divergence term) at the start nodes
         graceLow = false(numel(idx), 1);        % 'SeedGrace': start nodes in the grace whose own confidence is untrusted (2026-11-25)
@@ -826,7 +855,7 @@ for n = 1:nstep
         zoneC = ~(cE >= holdMin);               % the end node is degenerate by the confidence, or has no data (2026-11-24)
         if endGrace, zoneC = ~isfinite(cE); end % in the grace ('SeedGrace'): only no data is untrusted
         if any(fR)                              % 'SeedFollow': only no data is untrusted, and the follow ends at the first trusted node
-            zoneC(fR) = ~isfinite(cE(fR));
+            if ~useSH, zoneC(fR) = ~isfinite(cE(fR)); end   % with the guide: the zone by the confidence, the guide tried first (below)
             follow(idx(fR & cE(:) >= holdMin)) = false;
         end
         zoneE = zoneC;                          % the end node coasts where it is degenerate ('ExitDelay' obsolete 2026-11-23)
@@ -840,7 +869,7 @@ for n = 1:nstep
     else
         [Xn, En, Om1, maxRot] = lieStep(Xa, Ea, h, order, omegaFcn);
         zoneS = false(numel(idx), 1);  zoneE = zoneS;  zoneD = zoneS;  cE = NaN(numel(idx), 1);
-        sgS = NaN(numel(idx), 1);  gS = zoneS;  fR = zoneS;
+        sgS = NaN(numel(idx), 1);  gS = zoneS;  fR = zoneS;  fL = zoneS;
     end
     Eb = En;                                    % the transported frames, before any re-anchoring
     dr = NaN(numel(idx), 1);                    % drift of the transported heading at Xn
@@ -885,6 +914,13 @@ for n = 1:nstep
                 En(rowsG(q), :, :) = turnOnto(En(rowsG(q), :, :), g(q, :));             % e_1 onto the guide by the smallest rotation
             end
             gE(rowsG(okg)) = true;
+        end
+        if useSH && any(fR)                     % 'SeedFollow' with the guide: a node of the zone without a guide reads the data
+            rD = fR & zoneE & ~gE & isfinite(cE(:)) & follow(idx);
+            if any(rD)
+                zoneE(rD) = false;  fo(rD) = false;
+                if ~isempty(evalMF), En = reanchorRows(En, Et, rD & isfinite(dr)); end
+            end
         end
         guidedN(idx) = gE;
         fo = fo & ~gE;                          % a guided node does not rely on the march: no 'focus' stop there

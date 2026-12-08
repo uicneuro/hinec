@@ -1602,6 +1602,36 @@ classdef TestMmfTracker < matlab.unittest.TestCase
                 tc.verifyError(@() nim_tractography_mmf(nim, o), 'mmf:hold', 'not with seed_grace');
             end
         end
+        function aZoneSeedOfMMF4cStartsOnItsLargestPeak(tc)
+            % mmf.seed_peak (scheme 1 of MMF-4c, 2026-12-08): with seed_follow and follow
+            % csd_peaks, a seed in the zone starts on the largest CSD peak of its voxel (here
+            % the peak along the circle, the radial one has 0.8 of its weight) and follows the
+            % peak nearest its heading until trusted data, so the tract stays on its circle
+            % through the sector; with seed_peak false it starts on the blended tensor axis.
+            [nim, r, phi] = tc.spiralNim(pi/2);
+            sector = phi > deg2rad(60) & phi < deg2rad(80);
+            dims = size(nim.FA); dx = r .* cos(phi); dy = r .* sin(phi);
+            along  = cat(4, -dy ./ r, dx ./ r, zeros(dims));
+            radial = cat(4, dx ./ r, dy ./ r, zeros(dims));
+            nim = tc.withPeaks(tc.degenerate(nim, sector), along, radial, sector, 0.8);
+            seed = false(dims); seed(36, 45, 5) = true;                  % phi = 69 deg: in the sector
+            o = tc.holdOpts('march'); o.seed_mask = seed; o.trace = true; o.trace_max = 0;
+            o.mmf_confidence = 'cl'; o.mmf_follow = 'csd_peaks'; o.mmf_seed_follow = true;
+            evalc('[T, meta] = nim_tractography_mmf(nim, o);');
+            evalc('nim_check_tracker_output(T, meta);');
+            tc.assertNumElements(T, 1);
+            tc.verifyTrue(meta.mmf.seed_peak);
+            P = T{1}; S0 = [36 45];
+            r0 = norm(S0 - tc.C);
+            d = abs(sqrt(sum((P(:, 1:2) - tc.C) .^ 2, 2)) - r0);
+            tc.verifyLessThan(max(d), 0.5, 'on its circle (0.35 voxel, the march beyond the sector), started on the peak along it');
+            rz = meta.trace(1).forward;
+            j = find(rz.confidence >= meta.mmf.hold_min, 1);
+            tc.verifyTrue(all(rz.guided(2:j-1)), 'the zone nodes before trusted data follow the peak');
+            o.mmf_seed_peak = false;
+            evalc('[T0, meta0] = nim_tractography_mmf(nim, o);');
+            tc.verifyFalse(meta0.mmf.seed_peak);
+        end
         function algorithmMmfAloneIsMMF4s(tc)
             % The schema defaults of tractography.mmf are those of MMF-4s (hold: march,
             % reanchor_tol 0.2 rad, and since 2026-12-04 confidence cl, hold_k 18 and

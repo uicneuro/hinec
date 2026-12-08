@@ -413,6 +413,7 @@ if use_hold && seed_follow
     end
     seed_trusted = false;                               % every seed is tracked: those in the zone follow the data until their first trusted node
 end
+seed_peak    = logical(o('mmf_seed_peak', true)) && use_hold && seed_follow && use_follow;   % scheme 1 of MMF-4c (tractography.mmf.seed_peak, 2026-12-08)
 maxTurn = deg2rad(nim_angle_limit(options.angle_thresh, h));   % min(angle_max*h, 90) deg per step; Inf disables
 angle_off = ~isfinite(maxTurn);
 if angle_off
@@ -578,6 +579,9 @@ if use_hold
         ifelse(strcmp(confidence, 'csd_peaks'), sprintf('confidence csd_peaks (1 for one CSD peak, peak_ratio %g)', peak_ratio), ifelse(strcmp(confidence, 'map'), sprintf('confidence map %s', confidence_file), 'CL')), hold_min, 100 * zone_fraction, hold_guard, hold_k, ...
         ifelse(isfinite(coast_max), sprintf('at most %.3g voxels of arc', coast_max), 'no cap of the coast'), ...
         ifelse(seed_grace > 0, sprintf('no exit test, the data read for %.3g voxel from every seed (seed_grace)', seed_grace), 'no exit test'));
+    if seed_peak
+        fprintf('MMF: seed_peak: a seed in the zone starts on the largest CSD peak of its voxel and follows the CSD peak nearest its heading until its first trusted node, reading the data where no peak lies within follow_tol\n');
+    end
     if seed_follow
         fprintf('MMF: seed_follow: every seed is tracked; a tract seeded in the zone reads the data like MMF-4a until its first node with confidence at least %.3g, and the scheme applies from there\n', hold_min);
     end
@@ -624,6 +628,25 @@ if o('trace', false)
     fprintf('MMF: per-step tracing enabled for %d of %d seeds\n', nnz(do_trace), n_seeds);
 end
 dirnames = {'forward', 'backward'};
+H0 = NaN(n_seeds, 3);                           % mmf.seed_peak (scheme 1 of MMF-4c): the largest CSD peak at a seed in the zone
+if seed_peak
+    ia = find(alive_seed);
+    cs = confidence_at(seed_points(ia, :), fld);
+    iz = ia(isfinite(cs) & cs < hold_min);
+    vz = min(max(round(seed_points(iz, :)), 1), dims);
+    li = sub2ind(dims, vz(:, 1), vz(:, 2), vz(:, 3));
+    W  = reshape(double(nim.peak_w), [], size(PK, 2));
+    Wz = W(li, :);  Wz(~isfinite(PK(li, :, 1))) = -Inf;
+    [wmax, jp] = max(Wz, [], 2);
+    ok = isfinite(wmax);
+    pz = NaN(numel(iz), 3);
+    for q = reshape(find(ok), 1, [])
+        pz(q, :) = reshape(PK(li(q), jp(q), :), 1, 3);
+    end
+    sg = sign(sum(pz .* e1s(iz, :), 2));  sg(sg == 0 | ~isfinite(sg)) = 1;
+    H0(iz, :) = sg .* pz;
+    fprintf('MMF: seed_peak: %d seeds in the zone, %d start on their largest CSD peak\n', numel(iz), nnz(ok));
+end
 
 % ---- march all live seeds together, in chunks, both directions -----------------
 dom   = struct('xlim', [1 dims(1)], 'ylim', [1 dims(2)], 'zlim', [1 dims(3)]);
@@ -642,10 +665,13 @@ for c0 = 1:chunk:numel(live)
     idx = live(c0:min(c0 + chunk - 1, numel(live)));
     S   = seed_points(idx, :);
     d0  = e1s(idx, :);
+    sp_args = {};
+    if seed_peak, sp_args = {'SeedHeading', []}; end   % set per direction below
     for dirn = 1:2
         sgn = 3 - 2 * dirn;                     % +1 forward, -1 backward
+        if seed_peak, sp_args = {'SeedHeading', sgn * H0(idx, :)}; end
         [tr, fr, info] = advanceFrame(wFcn, mfFcn, dom, S, sgn * d0, h, smax, ...
-            'Order', order, 'Mode', mode, 'ReanchorTol', rtol, 'Twist', 'zero', 'MaxTurn', maxTurn, hold_args{:});
+            'Order', order, 'Mode', mode, 'ReanchorTol', rtol, 'Twist', 'zero', 'MaxTurn', maxTurn, hold_args{:}, sp_args{:});
         % Drop a clipped boundary point, and a last node that lies outside tissue
         % (since 2026-11-16 the earlier nodes of a straight run through non-tissue stay).
         Pq = tr(:);
@@ -715,7 +741,7 @@ meta.n_seeds     = n_seeds;
 meta.mmf = struct('order', order, 'mode', mode, 'reanchor_tol', rtol, 'twist', 'zero', 'planar', plane, ...
                   'max_turn_rad', ifelse(angle_off, Inf, maxTurn), 'gradient_delta', delta, 'connection', conn, 'kernel', kernel, ...
                   'hold', hold_mode, 'hold_min', hold_min, 'hold_k', hold_k, 'hold_guard', hold_guard, 'zone_fraction', zone_fraction, ...
-                  'coast_max', coast_max, 'agree_tol', ifelse(use_hold, agree_tol, Inf), 'coasted_on_fraction', n_on / max(n_st, 1), 'follow', ifelse(use_hold, follow, 'none'), 'follow_tol', follow_tol, 'guided_fraction', n_gu / max(n_st, 1), 'seed_trusted', seed_trusted, 'seed_follow', use_hold && seed_follow, 'seed_grace', ifelse(use_hold, seed_grace, 0), 'mask_stop', mask_stop, 'fa_stop', fa_stop, 'confidence', ifelse(use_hold, confidence, 'none'), 'peak_ratio', peak_ratio, 'confidence_file', ifelse(use_hold && strcmp(confidence, 'map'), confidence_file, ''), ...
+                  'coast_max', coast_max, 'agree_tol', ifelse(use_hold, agree_tol, Inf), 'coasted_on_fraction', n_on / max(n_st, 1), 'follow', ifelse(use_hold, follow, 'none'), 'follow_tol', follow_tol, 'guided_fraction', n_gu / max(n_st, 1), 'seed_trusted', seed_trusted, 'seed_follow', use_hold && seed_follow, 'seed_peak', seed_peak, 'seed_grace', ifelse(use_hold, seed_grace, 0), 'mask_stop', mask_stop, 'fa_stop', fa_stop, 'confidence', ifelse(use_hold, confidence, 'none'), 'peak_ratio', peak_ratio, 'confidence_file', ifelse(use_hold && strcmp(confidence, 'map'), confidence_file, ''), ...
                   'reanchored_fraction', n_re / max(n_st, 1), 'coasted_fraction', n_co / max(n_st, 1), 'seeds_alive', nnz(alive_seed), ...
                   'seeds_skipped', struct('reason', {reshape(names(has), [], 1)}, 'count', {skipped_cnt(has)}));
 tt = term(alive_seed, :); tt = tt(:); tt = tt(~cellfun(@isempty, tt));
