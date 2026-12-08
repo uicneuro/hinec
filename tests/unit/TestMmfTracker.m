@@ -1632,6 +1632,30 @@ classdef TestMmfTracker < matlab.unittest.TestCase
             evalc('[T0, meta0] = nim_tractography_mmf(nim, o);');
             tc.verifyFalse(meta0.mmf.seed_peak);
         end
+        function aZoneSeedBorrowsTheStartOfANearbyTract(tc)
+            % mmf.seed_borrow (scheme 3, a trial, 2026-12-08): the seeds in trusted data are
+            % tracked first; a seed in the zone then starts on the heading and curvature of the
+            % nearest node of those tracts in its voxel and marches through the zone with them.
+            [nim, ~, phi] = tc.spiralNim(pi/2);
+            nim = tc.degenerate(nim, phi > deg2rad(60) & phi < deg2rad(80));
+            seed = false(size(nim.FA));
+            seed(round(tc.C + 15), round(tc.C), 5) = true;              % phi = 0: trusted; its tract runs round the circle
+            seed(36, 45, 5) = true;                                      % phi = 69 deg, r = 15.5: in the zone
+            o = tc.holdOpts('march'); o.seed_mask = seed; o.seed_density = 8; o.trace = true; o.trace_max = 0;
+            o.mmf_seed_borrow = true;
+            txt = evalc('[T, meta] = nim_tractography_mmf(nim, o);');
+            nb = regexp(txt, 'seed_borrow: (\d+) of the (\d+) seeds in the zone borrow', 'tokens', 'once');
+            tc.assertNotEmpty(nb);
+            tc.verifyGreaterThan(str2double(nb{1}), 0, 'some seeds in the zone borrow');
+            evalc('nim_check_tracker_output(T, meta);');
+            tc.verifyTrue(meta.mmf.seed_borrow);
+            tc.verifyEqual(numel(T), 16, 'every seed is tracked');
+            for q = 1:numel(T)
+                P = T{q}; r0 = sqrt(sum((P(1, 1:2) - tc.C) .^ 2));
+                d = abs(sqrt(sum((P(:, 1:2) - tc.C) .^ 2, 2)) - r0);
+                tc.verifyLessThan(max(d), 1.0, sprintf('tract %d stays near its circle', q));
+            end
+        end
         function algorithmMmfAloneIsMMF4s(tc)
             % The schema defaults of tractography.mmf are those of MMF-4s (hold: march,
             % reanchor_tol 0.2 rad, and since 2026-12-04 confidence cl, hold_k 18 and

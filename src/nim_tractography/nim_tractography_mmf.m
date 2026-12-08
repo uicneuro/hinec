@@ -407,6 +407,8 @@ if ~(isnumeric(seed_grace) && isscalar(seed_grace) && isreal(seed_grace) && seed
     error('mmf:hold', 'nim_tractography_mmf: tractography.mmf.seed_grace must be a finite number >= 0 (voxels).');
 end
 seed_follow  = logical(o('mmf_seed_follow', false));    % the schema default (tractography.mmf.seed_follow, 2026-12-08)
+seed_borrow  = logical(o('mmf_seed_borrow', false)) && use_hold;   % scheme 3 (tractography.mmf.seed_borrow, 2026-12-08, a trial)
+if seed_borrow, seed_follow = true; end                 % the seeds without a tract nearby follow the data as with seed_follow
 if use_hold && seed_follow
     if seed_grace > 0
         error('mmf:hold', 'nim_tractography_mmf: tractography.mmf.seed_follow and seed_grace > 0 do not go together.');
@@ -661,15 +663,56 @@ n_gu = 0;                                       % steps that end at a node of th
 chunk = 4000;
 progress = nim_tracking_progress('MMF', numel(live));
 t0 = tic;
-for c0 = 1:chunk:numel(live)
-    idx = live(c0:min(c0 + chunk - 1, numel(live)));
+% mmf.seed_borrow (scheme 3, 2026-12-08, a trial): two passes. The seeds in trusted data first; the
+% nodes of their tracts (position, heading e_1 and the curvature vector the tract used there) are
+% kept, up to BK per voxel at random; then each seed in the zone takes the heading and curvature of the
+% nearest such node in its voxel (its buffer starts with that one connection) and is tracked by the
+% scheme as a tract inside the zone. A seed in the zone without such a node follows the data
+% (seed_follow; with follow csd_peaks it starts on its largest peak, seed_peak).
+passes = {live};
+BH = NaN(n_seeds, 3); BKv = NaN(n_seeds, 3);
+if seed_borrow
+    csl = confidence_at(seed_points(live, :), fld);
+    zl  = isfinite(csl) & csl < hold_min;
+    passes = {live(~zl), live(zl)};
+    BKN = 8; bvox = []; bpos = zeros(0, 3); bhd = zeros(0, 3); bkv = zeros(0, 3); bpri = zeros(0, 1);
+    zvox = false(dims); vz = min(max(round(seed_points(live(zl), :)), 1), dims);
+    zvox(sub2ind(dims, vz(:, 1), vz(:, 2), vz(:, 3))) = true;   % the voxels that hold a seed in the zone
+    brng = RandStream('mt19937ar', 'Seed', 1);
+    fprintf('MMF: seed_borrow: pass 1 tracks the %d seeds in trusted data, pass 2 the %d seeds in the zone\n', nnz(~zl), nnz(zl));
+end
+for ip = 1:numel(passes)
+livep = passes{ip};
+if ip == 2                                      % mmf.seed_borrow: the heading and curvature of the nearest node of a pass-1 tract
+    nb = 0;
+    if ~isempty(bvox)
+        [ub, ~, ib] = unique(bvox);
+        first = accumarray(ib, (1:numel(ib))', [], @min);
+        cnt   = accumarray(ib, 1);
+        for q = 1:numel(livep)
+            k = livep(q); x = seed_points(k, :);
+            vk = min(max(round(x), 1), dims); lk = sub2ind(dims, vk(1), vk(2), vk(3));
+            j = find(ub == lk, 1);
+            if isempty(j), continue; end
+            rows = first(j):(first(j) + cnt(j) - 1);
+            [~, m1] = min(sum((bpos(rows, :) - x) .^ 2, 2));
+            r1 = rows(m1);
+            hv = bhd(r1, :); sg1 = sign(hv * e1s(k, :)'); if sg1 == 0, sg1 = 1; end
+            BH(k, :) = sg1 * hv;  BKv(k, :) = bkv(r1, :);  nb = nb + 1;
+        end
+    end
+    fprintf('MMF: seed_borrow: %d of the %d seeds in the zone borrow the start of a pass-1 tract; the others follow the data\n', nb, numel(livep));
+end
+for c0 = 1:chunk:numel(livep)
+    idx = livep(c0:min(c0 + chunk - 1, numel(livep)));
     S   = seed_points(idx, :);
     d0  = e1s(idx, :);
     sp_args = {};
-    if seed_peak, sp_args = {'SeedHeading', []}; end   % set per direction below
     for dirn = 1:2
         sgn = 3 - 2 * dirn;                     % +1 forward, -1 backward
+        sp_args = {};
         if seed_peak, sp_args = {'SeedHeading', sgn * H0(idx, :)}; end
+        if seed_borrow && ip == 2, sp_args = [sp_args, {'SeedBorrow', struct('H', sgn * BH(idx, :), 'K', BKv(idx, :))}]; end
         [tr, fr, info] = advanceFrame(wFcn, mfFcn, dom, S, sgn * d0, h, smax, ...
             'Order', order, 'Mode', mode, 'ReanchorTol', rtol, 'Twist', 'zero', 'MaxTurn', maxTurn, hold_args{:}, sp_args{:});
         % Drop a clipped boundary point, and a last node that lies outside tissue
@@ -698,6 +741,23 @@ for c0 = 1:chunk:numel(live)
                 if ~isempty(jf), P = P(1:jf, :); end
             end
             half{k, dirn} = P;
+            if seed_borrow && ip == 1 && size(P, 1) > 1  % mmf.seed_borrow: the nodes of a pass-1 tract in voxels that hold a seed in the zone
+                nn = min(size(P, 1), size(info.held{q}, 1));
+                vP = min(max(round(P(1:nn, :)), 1), dims); lP = sub2ind(dims, vP(:, 1), vP(:, 2), vP(:, 3));
+                use = find(zvox(lP));
+                if ~isempty(use)
+                    Fq = fr{q}(use, :, :); Oq = info.held{q}(use, :, :); mq = size(Fq, 2);
+                    kv = zeros(numel(use), 3);
+                    for jj = 2:mq
+                        kv = kv + Oq(:, 1, jj) .* reshape(Fq(:, jj, 1:3), numel(use), 3);
+                    end
+                    ok = all(isfinite(kv), 2);
+                    use = use(ok);
+                    bvox = [bvox; lP(use)]; bpos = [bpos; P(use, :)];                      %#ok<AGROW>
+                    bhd  = [bhd; reshape(Fq(ok, 1, 1:3), nnz(ok), 3)]; bkv = [bkv; kv(ok, :)];   %#ok<AGROW>
+                    bpri = [bpri; rand(brng, nnz(ok), 1)];                                 %#ok<AGROW>
+                end
+            end
             if ~isempty(jf), term{k, dirn} = 'fa';               % the cut of P above is the earlier of the two
             elseif ~isempty(jm), term{k, dirn} = 'outside_mask';
             else, term{k, dirn} = why_stopped(info.stop{q}, P, fr{q}, h, fld, xdrop); end
@@ -715,6 +775,15 @@ for c0 = 1:chunk:numel(live)
         end
     end
     progress(numel(idx), false);
+    if seed_borrow && ip == 1 && ~isempty(bvox)  % keep BKN nodes per voxel, at random
+        [~, ord] = sortrows([bvox, -bpri]);
+        bvox = bvox(ord); bpos = bpos(ord, :); bhd = bhd(ord, :); bkv = bkv(ord, :); bpri = bpri(ord);
+        st = [true; diff(bvox) ~= 0]; grp = cumsum(st);
+        pos = (1:numel(bvox))'; fs = find(st); pos = pos - fs(grp) + 1;
+        keep = pos <= BKN;
+        bvox = bvox(keep); bpos = bpos(keep, :); bhd = bhd(keep, :); bkv = bkv(keep, :); bpri = bpri(keep);
+    end
+end
 end
 progress(numel(live), true);
 fprintf('MMF: tracking %.1f s\n', toc(t0));
@@ -741,7 +810,7 @@ meta.n_seeds     = n_seeds;
 meta.mmf = struct('order', order, 'mode', mode, 'reanchor_tol', rtol, 'twist', 'zero', 'planar', plane, ...
                   'max_turn_rad', ifelse(angle_off, Inf, maxTurn), 'gradient_delta', delta, 'connection', conn, 'kernel', kernel, ...
                   'hold', hold_mode, 'hold_min', hold_min, 'hold_k', hold_k, 'hold_guard', hold_guard, 'zone_fraction', zone_fraction, ...
-                  'coast_max', coast_max, 'agree_tol', ifelse(use_hold, agree_tol, Inf), 'coasted_on_fraction', n_on / max(n_st, 1), 'follow', ifelse(use_hold, follow, 'none'), 'follow_tol', follow_tol, 'guided_fraction', n_gu / max(n_st, 1), 'seed_trusted', seed_trusted, 'seed_follow', use_hold && seed_follow, 'seed_peak', seed_peak, 'seed_grace', ifelse(use_hold, seed_grace, 0), 'mask_stop', mask_stop, 'fa_stop', fa_stop, 'confidence', ifelse(use_hold, confidence, 'none'), 'peak_ratio', peak_ratio, 'confidence_file', ifelse(use_hold && strcmp(confidence, 'map'), confidence_file, ''), ...
+                  'coast_max', coast_max, 'agree_tol', ifelse(use_hold, agree_tol, Inf), 'coasted_on_fraction', n_on / max(n_st, 1), 'follow', ifelse(use_hold, follow, 'none'), 'follow_tol', follow_tol, 'guided_fraction', n_gu / max(n_st, 1), 'seed_trusted', seed_trusted, 'seed_follow', use_hold && seed_follow, 'seed_peak', seed_peak, 'seed_borrow', seed_borrow, 'seed_grace', ifelse(use_hold, seed_grace, 0), 'mask_stop', mask_stop, 'fa_stop', fa_stop, 'confidence', ifelse(use_hold, confidence, 'none'), 'peak_ratio', peak_ratio, 'confidence_file', ifelse(use_hold && strcmp(confidence, 'map'), confidence_file, ''), ...
                   'reanchored_fraction', n_re / max(n_st, 1), 'coasted_fraction', n_co / max(n_st, 1), 'seeds_alive', nnz(alive_seed), ...
                   'seeds_skipped', struct('reason', {reshape(names(has), [], 1)}, 'count', {skipped_cnt(has)}));
 tt = term(alive_seed, :); tt = tt(:); tt = tt(~cellfun(@isempty, tt));

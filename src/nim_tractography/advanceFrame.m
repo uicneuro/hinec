@@ -258,6 +258,15 @@ function [tracts, frames, info] = advanceFrame(w, mf, dom, seeds, dir0, h, smax,
 %                 the data as with 'SeedFollow' alone, and takes the guide
 %                 again at the next node of the zone that has one. All this
 %                 until its first trusted node.
+%       'SeedBorrow'
+%                 the hold scheme (2026-12-08, scheme 3, a trial): a struct with
+%                 H and K [nseed x spacedim] (NaN rows: none), the heading and
+%                 the curvature vector de_1/ds of a tract from trusted data near
+%                 the seed. A seed with them starts with e_1 turned onto H and
+%                 a buffer of one connection, Omega_1j = e_j . K, and is
+%                 tracked by the scheme as a node of the zone (with 'Guide' it
+%                 follows the guide). It overrides 'SeedFollow' and
+%                 'SeedHeading' for that seed.
 %       'SeedGrace'
 %                 the hold scheme: arc length from the seed, in domain units,
 %                 over which the data are read whatever their confidence
@@ -505,6 +514,7 @@ reanchorTol = 1e-3;
 confidence = [];             % the hold scheme: confidence of the data (handle or nodal field)
 holdMin    = 0.2;
 seedFollow = false;          % the hold scheme: a seed in the zone reads the data until its first trusted node ('SeedFollow', 2026-12-08)
+seedBorrow = [];             % 'SeedBorrow' (2026-12-08, scheme 3): heading H and curvature K borrowed from a nearby tract
 seedHead   = [];             % 'SeedHeading' (2026-12-08): the starting direction of a seed in the zone that follows the guide
 seedGrace  = 0;              % the hold scheme: arc length from the seed over which the data are read whatever the confidence ('SeedGrace', 2026-11-25)
 holdK      = 3;
@@ -557,6 +567,8 @@ for n = 1:2:numel(varargin)
                 error('advanceFrame:badOptions', '''SeedFollow'' must be true or false.');
             end
             seedFollow = logical(val);
+        case 'seedborrow'
+            seedBorrow = val;
         case 'seedheading'
             seedHead = double(val);
         case 'seedgrace'
@@ -796,6 +808,22 @@ if ~isempty(seedHead)                       % 'SeedHeading': a seed in the zone 
         frames{k}  = E(k, :, :);
     end
     guidedN(hasH) = true;
+end
+if ~isempty(seedBorrow) && useHold          % 'SeedBorrow': start in the zone on a borrowed heading and buffer
+    hasB = find(all(isfinite(seedBorrow.H), 2) & all(isfinite(seedBorrow.K), 2));
+    for k = reshape(hasB, 1, [])
+        E(k, :, :) = turnOnto(E(k, :, :), seedBorrow.H(k, :));
+        frames{k}  = E(k, :, :);
+        Om = zeros(m, m);
+        for j = 2:m
+            w = reshape(E(k, j, :), 1, []) * seedBorrow.K(k, :)';
+            Om(1, j) = w;  Om(j, 1) = -w;
+        end
+        hbuf(k, 1, :, :) = Om;  abuf(k, 1) = 0;  hcount(k) = 1;
+        follow(k) = false;
+        coasted{k} = ~(c0(k) >= holdMin);
+    end
+    guidedN(hasB) = useGuide;
 end
 active = true(nseed, 1);
 nstep  = ceil(smax / h);
