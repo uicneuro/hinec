@@ -1,5 +1,17 @@
 # YAML Configuration Changelog
 
+## 2026-12-09 - `mmf.confidence: cl_csd`, the overlap of the zones of CL and of the CSD peaks
+
+- A new value of `tractography.mmf.confidence`, off unless chosen (the default stays
+  `cl`). A voxel is untrusted only where the tensor CL is below `mmf.hold_min` AND the
+  CSD has two or more peaks that count (`mmf.peak_ratio`): the confidence is CL in a
+  voxel with two or more peaks, 1 in a voxel with one, and NaN (no data, so in the
+  zone, as since 2026-11-24) in a voxel with none. The CSD peaks are provisioned as for
+  `csd_peaks`. Try it on FiberCup with `fibercup_mmf4s --set mmf.confidence=cl_csd`.
+- On FiberCup (hold_min 0.2, peak_ratio 0.5) the overlap is 51% of the tissue, against
+  76% for CL and 52% for the CSD peaks: CL below 0.2 nearly contains the CSD zone, so the
+  overlap is almost the CSD zone. It covers 67% of the exact crossing map (CL 87%, CSD 70%).
+
 ## 2026-12-05 - `config/fibercup_mmf4s.yml`: MMF-4s with the zone of the tensor CL
 
 - By the definitions of 2026-12-04 MMF-4s reads the tensor alone and only MMF-4c reads

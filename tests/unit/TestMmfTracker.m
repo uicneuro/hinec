@@ -814,6 +814,42 @@ classdef TestMmfTracker < matlab.unittest.TestCase
             o.mmf_confidence = 'fod';
             tc.verifyError(@() nim_tractography_mmf(nim, o), 'mmf:confidence');
         end
+        function theOverlapOfClAndCsdPeaksIsAConfidence(tc)
+            % mmf.confidence cl_csd (2026-12-09): a voxel is untrusted only where CL is below
+            % hold_min AND the CSD has two or more peaks. With two peaks in every tissue voxel
+            % the zone is that of CL; with two peaks only in the pancakes too; with one peak
+            % everywhere there is no zone, whatever CL says.
+            nim = make_synthetic_nim('crossing');
+            L = sort(nim.eval, 4, 'descend'); cl = (L(:, :, :, 1) - L(:, :, :, 2)) ./ L(:, :, :, 1);
+            crossing = nim.FA > 0 & cl < 0.2;
+            tc.assumeTrue(any(crossing(:)), 'the fixture has pancakes');
+            o = tc.holdOpts('march');
+            o.seed_mask = false(size(nim.FA)); o.seed_mask(10, 30, 3) = true; o.seed_density = 8;
+            o.max_arc = 100; o.max_steps = 500; o.angle_thresh = 225;
+            evalc('[~, mc] = nim_tractography_mmf(nim, o);');                % CL, the default
+            tc.assumeGreaterThan(mc.mmf.zone_fraction, 0);
+            nim.peak_w = zeros([size(nim.FA) 3]); nim.peak_w(:, :, :, 1) = 1; nim.peak_w(:, :, :, 2) = 0.6;
+            o.mmf_confidence = 'cl_csd';
+            nim.npeaks = 2 * ones(size(nim.FA));                              % the CSD flags all the tissue
+            evalc('[T, meta] = nim_tractography_mmf(nim, o);');
+            evalc('nim_check_tracker_output(T, meta);');
+            tc.verifyEqual(meta.mmf.confidence, 'cl_csd');
+            tc.verifyEqual(meta.mmf.zone_fraction, mc.mmf.zone_fraction, 'AbsTol', 1e-12, 'the zone of CL where the CSD flags everything');
+            tc.verifyEqual(meta.termination.reason, {'outside'});
+            tc.verifyGreaterThan(meta.mmf.coasted_fraction, 0.05);
+            nim.npeaks = ones(size(nim.FA)); nim.npeaks(crossing) = 2;        % the CSD flags the pancakes only
+            evalc('[~, m2] = nim_tractography_mmf(nim, o);');
+            tc.verifyEqual(m2.mmf.zone_fraction, mc.mmf.zone_fraction, 'AbsTol', 1e-12);
+            nim.npeaks = ones(size(nim.FA));                                 % one peak everywhere: no zone
+            evalc('[~, m1] = nim_tractography_mmf(nim, o);');
+            tc.verifyEqual(m1.mmf.zone_fraction, 0);
+            tc.verifyEqual(tc.countOf(m1, 'angle'), 8);
+            nim.npeaks = 2 * ones(size(nim.FA)); o.mmf_peak_ratio = 0.7;     % the second peak (0.6) no longer counts
+            evalc('[~, m7] = nim_tractography_mmf(nim, o);');
+            tc.verifyEqual(m7.mmf.zone_fraction, 0);
+            n1 = rmfield(nim, {'npeaks', 'peak_w'});
+            tc.verifyError(@() nim_tractography_mmf(n1, o), 'mmf:confidence');
+        end
         function aConfidenceMapIsReadFromAFile(tc)
             % mmf.confidence map (2026-11-27): the confidence read from a MAT or NIfTI volume on
             % the dataset grid. A map 0 in the pancakes of the crossing fixture and 1 elsewhere is

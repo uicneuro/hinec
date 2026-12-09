@@ -354,7 +354,7 @@ tractography:
     seed_grace: 0            # voxels of arc from the seed read whatever the confidence
     mask_stop: true          # a tract ends at its last node inside the mask
     fa_stop: true            # a tract ends at its last node before the FA floor (termination.fa_min)
-    confidence: cl           # hold confidence: cl (tensor CL), csd_peaks (1 for one CSD peak, 0 for two or more)
+    confidence: cl           # hold confidence: cl (tensor CL), csd_peaks (1 for one CSD peak, 0 for two or more), cl_csd (untrusted only where CL < hold_min and 2+ CSD peaks)
                              # or map (the volume in confidence_file)
     peak_ratio: 0            # csd_peaks only: a peak counts when >= this fraction of the largest (0 = every peak)
     confidence_file: ''      # map only: NIfTI or MAT (variable confidence) on the dataset grid

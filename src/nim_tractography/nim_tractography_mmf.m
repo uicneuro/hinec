@@ -147,6 +147,10 @@ function [tracks, meta] = nim_tractography_mmf(nim, options)
 % CSD peak and 0 in a voxel with two or more (NaN with none; a peak counts when
 % its weight is at least mmf.peak_ratio times the largest, every peak with 0),
 % interpolated and eroded the same way; nim_field provisions the peaks.
+% With mmf.confidence cl_csd (2026-12-09) a voxel is untrusted only where both say
+% so: the confidence is CL in a voxel with two or more CSD peaks, 1 in a voxel with
+% one (trusted whatever CL), NaN with none (no data, as csd_peaks), so the zone is
+% the overlap of the zone of CL below mmf.hold_min and the zone of csd_peaks.
 % The confidence is NaN outside tissue, which advanceFrame takes for no data and,
 % since 2026-11-24, counts as the zone: the tract crosses a slab of non-tissue on
 % its buffer (see TERMINATION; from 2026-11-16 it crossed it straight, and before
@@ -255,6 +259,9 @@ function [tracks, meta] = nim_tractography_mmf(nim, options)
 %                      needs nim.npeaks and nim.peak_w), and mmf_peak_ratio
 %                      (with csd_peaks: a peak counts when its weight is at least
 %                      this fraction of the largest; default 0 = every peak);
+%                      'cl_csd' (2026-12-09): CL where the CSD has two or more
+%                      peaks, 1 where it has one, so the zone is the overlap of
+%                      the zones of cl and csd_peaks (needs the peaks too);
 %                      'map' (2026-11-27): the volume in mmf_confidence_file
 %                      (NIfTI, or MAT with a variable 'confidence'), on the
 %                      dataset grid, e.g. 1 = trusted, 0 = a known crossing
@@ -379,8 +386,8 @@ seed_trusted = logical(o('mmf_seed_trusted', true));   % the schema default (tra
 mask_stop    = logical(o('mmf_mask_stop', true));       % the schema default (tractography.mmf.mask_stop, 2026-11-27)
 fa_stop      = logical(o('mmf_fa_stop', true));         % the schema default (tractography.mmf.fa_stop, 2026-12-01)
 confidence   = lower(char(string(o('mmf_confidence', 'cl'))));   % the schema default (tractography.mmf.confidence, 2026-11-27)
-if ~any(strcmp(confidence, {'cl', 'csd_peaks', 'map'}))
-    error('mmf:confidence', 'nim_tractography_mmf: mmf.confidence must be cl, csd_peaks or map, not ''%s''.', confidence);
+if ~any(strcmp(confidence, {'cl', 'csd_peaks', 'cl_csd', 'map'}))
+    error('mmf:confidence', 'nim_tractography_mmf: mmf.confidence must be cl, csd_peaks, cl_csd or map, not ''%s''.', confidence);
 end
 confidence_file = char(string(o('mmf_confidence_file', '')));   % with mmf.confidence map (2026-11-27)
 if use_hold && strcmp(confidence, 'map') && isempty(confidence_file)
@@ -390,8 +397,8 @@ peak_ratio   = o('mmf_peak_ratio', 0);
 if ~(isnumeric(peak_ratio) && isscalar(peak_ratio) && isreal(peak_ratio) && peak_ratio >= 0 && peak_ratio <= 1)
     error('mmf:confidence', 'nim_tractography_mmf: tractography.mmf.peak_ratio must be a number in [0, 1].');
 end
-if use_hold && strcmp(confidence, 'csd_peaks') && ~(isfield(nim, 'npeaks') && ~isempty(nim.npeaks) && isfield(nim, 'peak_w'))
-    error('mmf:confidence', ['nim_tractography_mmf: mmf.confidence csd_peaks needs the CSD peaks nim.npeaks and nim.peak_w ' ...
+if use_hold && any(strcmp(confidence, {'csd_peaks', 'cl_csd'})) && ~(isfield(nim, 'npeaks') && ~isempty(nim.npeaks) && isfield(nim, 'peak_w'))
+    error('mmf:confidence', ['nim_tractography_mmf: mmf.confidence ' confidence ' needs the CSD peaks nim.npeaks and nim.peak_w ' ...
           '(provisioned by nim_field from tractography.csd.*).']);
 end
 if use_follow && ~(isfield(nim, 'peaks') && ~isempty(nim.peaks) && isfield(nim, 'npeaks') && ~isempty(nim.npeaks) && isfield(nim, 'peak_w'))
@@ -448,6 +455,8 @@ if use_hold
     end
     if strcmp(confidence, 'csd_peaks')             % mmf.confidence csd_peaks (2026-11-27): 1 for one peak, 0 for two or more
         CL = csd_peak_confidence(nim, peak_ratio);
+    elseif strcmp(confidence, 'cl_csd')            % mmf.confidence cl_csd (2026-12-09): untrusted only where CL is low AND the CSD has 2+ peaks
+        CL = cl_csd_confidence((L(:, :, :, 1) - L(:, :, :, 2)) ./ L(:, :, :, 1), csd_peak_confidence(nim, peak_ratio));
     elseif strcmp(confidence, 'map')               % mmf.confidence map (2026-11-27): a given volume, e.g. an oracle crossing map
         CL = map_confidence(confidence_file, dims);
     else                                           % mmf.confidence cl, the default
@@ -564,7 +573,7 @@ if use_hold
     end
     fprintf('MMF: %s through degenerate data, %s below %.3g (%.1f%% of the tissue voxels) eroded by %.3g voxel, from %d trusted nodes, %s, %s\n', ...
         ifelse(strcmp(hold_mode, 'hold'), 'MMF-4h holds the connection', 'MMF-4s marches the connection'), ...
-        ifelse(strcmp(confidence, 'csd_peaks'), sprintf('confidence csd_peaks (1 for one CSD peak, peak_ratio %g)', peak_ratio), ifelse(strcmp(confidence, 'map'), sprintf('confidence map %s', confidence_file), 'CL')), hold_min, 100 * zone_fraction, hold_guard, hold_k, ...
+        ifelse(strcmp(confidence, 'csd_peaks'), sprintf('confidence csd_peaks (1 for one CSD peak, peak_ratio %g)', peak_ratio), ifelse(strcmp(confidence, 'cl_csd'), sprintf('confidence cl_csd (CL where the CSD has 2+ peaks, 1 where it has one, peak_ratio %g)', peak_ratio), ifelse(strcmp(confidence, 'map'), sprintf('confidence map %s', confidence_file), 'CL'))), hold_min, 100 * zone_fraction, hold_guard, hold_k, ...
         ifelse(isfinite(coast_max), sprintf('at most %.3g voxels of arc', coast_max), 'no cap of the coast'), ...
         ifelse(seed_grace > 0, sprintf('no exit test, the data read for %.3g voxel from every seed (seed_grace)', seed_grace), 'no exit test'));
     if isfinite(agree_tol)
@@ -1099,6 +1108,17 @@ d = dims; d(end+1:3) = 1;
 if ~isequal(sz(1:3), d(1:3)) || ndims(C) > 3
     error('mmf:confidence', 'nim_tractography_mmf: the confidence map %s is %s, the dataset grid %s.', file, mat2str(sz), mat2str(d(1:3)));
 end
+end
+
+function C = cl_csd_confidence(CL, CP)
+% The confidence of mmf.confidence cl_csd (2026-12-09): a voxel is untrusted only where
+% the tensor CL is low AND the CSD has two or more peaks. CP is csd_peak_confidence (1 for
+% one peak, 0 for two or more, NaN for none): the confidence is 1 where CP is 1, CL where
+% CP is 0 (compared with mmf.hold_min as with cl), NaN where CP is NaN (no data, so in the
+% zone as with csd_peaks).
+C = CL;
+C(CP == 1) = 1;
+C(isnan(CP)) = NaN;
 end
 
 function C = csd_peak_confidence(nim, ratio)

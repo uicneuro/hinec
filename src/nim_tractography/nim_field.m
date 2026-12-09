@@ -82,11 +82,11 @@ alg  = lower(char(string(getfield_default(options, 'algorithm', ''))));
 conf = lower(char(string(getfield_default(options, 'mmf_confidence', 'cl'))));
 hold = lower(char(string(getfield_default(options, 'mmf_hold', 'march'))));
 foll = lower(char(string(getfield_default(options, 'mmf_follow', 'none'))));   % mmf.follow csd_peaks (2026-12-03) reads the peaks themselves
-need_conf = strcmp(conf, 'csd_peaks') && ~(isfield(nim, 'npeaks') && ~isempty(nim.npeaks));
+need_conf = any(strcmp(conf, {'csd_peaks', 'cl_csd'})) && ~(isfield(nim, 'npeaks') && ~isempty(nim.npeaks));
 need_foll = strcmp(foll, 'csd_peaks') && ~(isfield(nim, 'peaks') && ~isempty(nim.peaks) && isfield(nim, 'npeaks') && ~isempty(nim.npeaks));
 if (need_conf || need_foll) && any(strcmp(alg, {'', 'mmf'})) && ~strcmp(hold, 'none')
     if need_conf
-        fprintf('mmf.confidence=csd_peaks: provisioning the CSD peaks for the confidence of the hold scheme\n');
+        fprintf('mmf.confidence=%s: provisioning the CSD peaks for the confidence of the hold scheme\n', conf);
     else
         fprintf('mmf.follow=csd_peaks: provisioning the CSD peaks the hold scheme follows in the zone\n');
     end
