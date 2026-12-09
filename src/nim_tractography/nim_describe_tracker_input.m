@@ -300,9 +300,9 @@ function [groups, d] = options_dictionary()
     d.mmf_seed_trusted   = {'tractography.mmf.seed_trusted', 'mmf only: with hold or march, true = a seed whose confidence is below hold_min is not tracked (seeds_skipped: zone); default true'};
     d.mmf_mask_stop      = {'tractography.mmf.mask_stop', 'mmf only: true = a half-track ends at its last node inside the propagation mask (outside_mask); default true'};
     d.mmf_fa_stop        = {'tractography.mmf.fa_stop', 'mmf only: true = a half-track ends at its last node before the first one below the FA floor termination_fa (fa); default true'};
-    d.mmf_confidence     = {'tractography.mmf.confidence', 'mmf only: the confidence of the hold scheme, cl (CL of the tensor, default, MMF-4s), csd_peaks (1 for one CSD peak, 0 for two or more) or map (the volume in mmf.confidence_file)'};
+    d.mmf_confidence     = {'tractography.mmf.confidence', 'mmf only: the confidence of the hold scheme, cl_csd (default, MMF-4s: untrusted only where CL is below hold_min and the CSD has two or more peaks, the overlap of the two zones; the zone of cl where the dataset has no CSD peaks), cl (CL of the tensor alone), csd_peaks (1 for one CSD peak, 0 for two or more) or map (the volume in mmf.confidence_file)'};
     d.mmf_confidence_file = {'tractography.mmf.confidence_file', 'mmf only, with confidence map: the confidence volume (NIfTI or MAT) on the dataset grid'};
-    d.mmf_peak_ratio     = {'tractography.mmf.peak_ratio', 'mmf only, with csd_peaks: a peak counts when its weight is at least this fraction of the largest (0 = every peak)'};
+    d.mmf_peak_ratio     = {'tractography.mmf.peak_ratio', 'mmf only, with cl_csd or csd_peaks: a peak counts when its weight is at least this fraction of the largest (default 0.5; 0 = every peak)'};
     d.mmf_seed_grace     = {'tractography.mmf.seed_grace', 'mmf only: with hold or march, voxels of arc from the seed over which the data are read whatever the confidence (default 0 = none)'};
     d.trace     = {'tractography.debug.trace', 'record a per-step trace (position, direction, FA, turn, stop reason) into meta.trace'};
     d.trace_max = {'tractography.debug.trace_max', 'how many seeds to trace, sampled evenly (0 = all)'};

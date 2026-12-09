@@ -130,11 +130,17 @@ stay directly comparable.
   floor `mmf.hold_min` belongs to the dataset: the tracker warns when it marks more
   than 40% of the tissue.
   MMF-4s (`mmf.hold: march`, `mmf.reanchor_tol` 0.2 rad) is also the schema default:
-  it is what `algorithm: mmf` runs in a config that sets neither key. Since 2026-12-04
-  MMF-4s reads the tensor alone and its buffer and rule are schema defaults too: the
-  zone where the tensor CL is below 0.2 (`mmf.confidence: cl`, `mmf.hold_min` 0.2), a
-  buffer of 18 trusted nodes (`mmf.hold_k`), and after a coast a re-anchoring only
-  where the tensor axis lies within 0.6 rad of the heading (`mmf.agree_tol`).
+  it is what `algorithm: mmf` runs in a config that sets neither key. Its buffer, its
+  rule and its zone are schema defaults too: a buffer of 18 trusted nodes
+  (`mmf.hold_k`) and after a coast a re-anchoring only where the tensor axis lies within
+  0.6 rad of the heading (`mmf.agree_tol`), both since 2026-12-04, and since 2026-12-09
+  the combined zone (`mmf.confidence: cl_csd`): a point is untrusted only where the
+  tensor CL is below 0.2 (`mmf.hold_min`) and the CSD has two or more peaks that count
+  (`mmf.peak_ratio` 0.5). Step 2 fits the CSD peaks from `tractography.csd.*` and caches
+  them beside the nim. A dataset without CSD is tracked with the zone of CL alone, and
+  the tracker says so (warning `mmf:noCsd`); `--set mmf.confidence=cl` asks for that
+  zone, which was the default from 2026-12-04 to 2026-12-09. In the zone MMF-4s coasts
+  on its buffer and never follows a peak.
 - `mmf_dti_mmf4c` — MMF-4c (2026-12-04): `mmf_dti_march` whose zone and whose direction
   in the zone come from the CSD peaks. The zone is where a voxel has two or more CSD
   peaks that count (`mmf.confidence: csd_peaks`, `mmf.peak_ratio` 0.5); inside it the
@@ -186,12 +192,13 @@ report, so neither it nor `ismrm_wholebrain.yml` is renamed.
 
 ### The FiberCup scored configs — `fibercup_mmf4s.yml` and `fibercup_mmf4c.yml`  (for `run_tractography.sh`)
 
-MMF-4s on the FiberCup phantom as defined on 2026-12-04, the config behind the
-FiberCup numbers of [docs/MMF_TRACTOGRAPHY.md](../docs/MMF_TRACTOGRAPHY.md): the zone of
-the tensor CL (`mmf.confidence: cl`, since 2026-12-05), `mmf.hold_min` 0.2, a buffer of
-18 nodes (`mmf.hold_k`), the re-anchor rule at 0.6 rad (`mmf.agree_tol`), tracking in
-the plane (`planar: xy`), 49 seeds per voxel, `termination.fa_min` 0.03 and no removal
-of short tracts. It runs on the nim that `fibercup.yml` builds and needs no `--set`:
+MMF-4s on the FiberCup phantom, the config behind the FiberCup numbers of
+[docs/MMF_TRACTOGRAPHY.md](../docs/MMF_TRACTOGRAPHY.md): the combined zone
+(`mmf.confidence: cl_csd`, since 2026-12-09: the tensor CL below `mmf.hold_min` 0.2 and
+two or more CSD peaks, `mmf.peak_ratio` 0.5), a buffer of 18 nodes (`mmf.hold_k`), the
+re-anchor rule at 0.6 rad (`mmf.agree_tol`), tracking in the plane (`planar: xy`), 49
+seeds per voxel, `termination.fa_min` 0.03 and no removal of short tracts. It runs on
+the nim that `fibercup.yml` builds and needs no `--set`:
 
 ```bash
 ./bin/run_tractography.sh fibercup_mmf4s --source data/fibercup/hinec_pipeline/fibercup.mat
@@ -200,12 +207,15 @@ python3 scripts/fibercup_score.py <run dir>
 
 Its header gives the `--set` lines of the two baselines of the comparison (RK4 and
 MMF-4a), which run from `fibercup.yml`. These are settings of this phantom; its buffer
-(18 nodes) and its rule (0.6 rad) are the schema defaults of MMF-4s since 2026-12-04.
-Until 2026-12-04 the config had the zone of the CSD peaks (`mmf.confidence: csd_peaks`,
-`mmf.peak_ratio` 0.5), the FiberCup setting of 2026-12-03 on which the earlier FiberCup
-scores were measured; that setting is `fibercup_mmf4s --set mmf.confidence=csd_peaks`.
-On this phantom CL is below 0.2 in 76% of the tissue, so MMF-4s with the CL zone tracks
-few seeds and leaves most of its tracts without a connection.
+(18 nodes), its rule (0.6 rad) and its zone are the schema defaults of MMF-4s.
+Until 2026-12-04 the config had the zone of the CSD peaks alone (`mmf.confidence:
+csd_peaks`, `mmf.peak_ratio` 0.5), the FiberCup setting of 2026-12-03 on which the
+earlier FiberCup scores were measured; that setting is `fibercup_mmf4s --set
+mmf.confidence=csd_peaks`. From 2026-12-05 to 2026-12-09 it had the zone of the tensor
+CL alone (`--set mmf.confidence=cl`): on this phantom CL is below 0.2 in 76% of the
+tissue, so MMF-4s with the CL zone tracks few seeds and leaves most of its tracts
+without a connection. The combined zone is 51% of the tissue and scores like the
+CSD-peak zone ("The combined zone of MMF-4s" in the docs).
 
 `fibercup_mmf4c.yml` is the same config with the zone of the CSD peaks and
 `mmf.follow: csd_peaks`, which makes it **MMF-4c** (2026-12-04): inside untrusted data a
@@ -337,7 +347,8 @@ tractography:
                              # at which the adaptive mode re-anchors
     hold: march              # march (MMF-4s, the default): coast through
                              # degenerate data instead of reading it
-    hold_min: 0.2            # linear shape CL below which the data are degenerate
+    hold_min: 0.2            # confidence below which the data are degenerate (the tensor CL; with the default
+                             # confidence cl_csd the CSD must have two or more peaks there too)
     coast_max: 12            # voxels of arc; a longer coast stops the tract
                              # (default inf: no cap)
     hold_k: 18               # trusted nodes of the buffer the coast starts from (default 18, MMF-4s)
@@ -354,9 +365,10 @@ tractography:
     seed_grace: 0            # voxels of arc from the seed read whatever the confidence
     mask_stop: true          # a tract ends at its last node inside the mask
     fa_stop: true            # a tract ends at its last node before the FA floor (termination.fa_min)
-    confidence: cl           # hold confidence: cl (tensor CL), csd_peaks (1 for one CSD peak, 0 for two or more)
-                             # or map (the volume in confidence_file)
-    peak_ratio: 0            # csd_peaks only: a peak counts when >= this fraction of the largest (0 = every peak)
+    confidence: cl_csd       # hold confidence: cl_csd (default, MMF-4s: untrusted only where CL < hold_min and 2+ CSD peaks;
+                             # the zone of cl where the dataset has no CSD), cl (tensor CL alone), csd_peaks (1 for one
+                             # CSD peak, 0 for two or more) or map (the volume in confidence_file)
+    peak_ratio: 0.5          # cl_csd and csd_peaks: a peak counts when >= this fraction of the largest (0 = every peak)
     confidence_file: ''      # map only: NIfTI or MAT (variable confidence) on the dataset grid
 ```
 

@@ -140,13 +140,23 @@ function [tracks, meta] = nim_tractography_mmf(nim, options)
 % axis lies along bundles 5 to 7; a tract of bundle 2 re-anchored there turned
 % by 62 to 64 degrees at that one node, and another third of the turns were
 % re-anchorings in an arm of bundles 5 to 7 after a coast that had bent
-% (2026-12-02). Unlike the retired exit test this stops nothing. The confidence
+% (2026-12-02). Unlike the retired exit test this stops nothing. With
+% mmf.confidence cl the confidence
 % is the linear shape CL = (lambda_1 - lambda_2)/lambda_1 of the voxel tensors,
 % interpolated linearly and eroded by mmf.hold_guard voxels, see confidence_at.
 % With mmf.confidence csd_peaks (2026-11-27) it is instead 1 in a voxel with one
 % CSD peak and 0 in a voxel with two or more (NaN with none; a peak counts when
 % its weight is at least mmf.peak_ratio times the largest, every peak with 0),
 % interpolated and eroded the same way; nim_field provisions the peaks.
+% With mmf.confidence cl_csd (2026-12-09, the default and the zone of MMF-4s
+% since that day) a point is untrusted only where both say
+% so: the zone is the overlap of the zone of cl and the zone of csd_peaks, each
+% read exactly as when it is the only confidence (interpolated and eroded on its
+% own; confidence_at returns the larger of the two). A seed is therefore tracked
+% when cl or csd_peaks would track it. Without the CSD the zone is that of cl:
+% in a voxel without a peak CL decides, and for a dataset without CSD peaks at
+% all the tracker takes mmf.confidence cl and says so (warning mmf:noCsd;
+% meta.mmf.confidence is then 'cl' and meta.mmf.confidence_asked 'cl_csd').
 % The confidence is NaN outside tissue, which advanceFrame takes for no data and,
 % since 2026-11-24, counts as the zone: the tract crosses a slab of non-tissue on
 % its buffer (see TERMINATION; from 2026-11-16 it crossed it straight, and before
@@ -250,11 +260,17 @@ function [tracks, meta] = nim_tractography_mmf(nim, options)
 %                      before the first one whose interpolated FA is below
 %                      termination_fa ('fa'); false: it crosses such stretches
 %                      inside the mask (2026-11-16 to 2026-11-30)
-%   mmf_confidence     with mmf_hold, 'cl' (default: CL of the tensor) or
-%                      'csd_peaks' (1 for one CSD peak, 0 for two or more;
-%                      needs nim.npeaks and nim.peak_w), and mmf_peak_ratio
-%                      (with csd_peaks: a peak counts when its weight is at least
-%                      this fraction of the largest; default 0 = every peak);
+%   mmf_confidence     with mmf_hold, 'cl_csd' (default since 2026-12-09, the
+%                      zone of MMF-4s): CL of the tensor and the CSD peak count,
+%                      the larger of the two at every point, so the zone is the
+%                      overlap of the zones of cl and csd_peaks; without
+%                      nim.npeaks and nim.peak_w it is 'cl', with the warning
+%                      mmf:noCsd; 'cl' (CL of the tensor alone, the default
+%                      until then); 'csd_peaks' (1 for one CSD peak, 0 for two
+%                      or more; needs nim.npeaks and nim.peak_w); and
+%                      mmf_peak_ratio (with cl_csd and csd_peaks: a peak counts
+%                      when its weight is at least this fraction of the largest;
+%                      default 0.5 since 2026-12-09, 0 = every peak);
 %                      'map' (2026-11-27): the volume in mmf_confidence_file
 %                      (NIfTI, or MAT with a variable 'confidence'), on the
 %                      dataset grid, e.g. 1 = trusted, 0 = a known crossing
@@ -278,7 +294,9 @@ function [tracks, meta] = nim_tractography_mmf(nim, options)
 %           (max_arc, angle, outside, no_direction, and with mmf.hold coast
 %           and focus; exit no longer occurs since 2026-11-23; empty when no seed is alive; fa, outside_mask and
 %           outside_domain no longer occur since 2026-11-16, see TERMINATION);
-%           mmf: the scheme settings, zone_fraction (the share of the tissue voxels
+%           mmf: the scheme settings (confidence is the one in effect and
+%           confidence_asked the one of the options: they differ where cl_csd
+%           fell back on cl for want of CSD peaks), zone_fraction (the share of the tissue voxels
 %           below mmf.hold_min, before the erosion), reanchored_fraction and
 %           coasted_fraction of the steps, coasted_on_fraction (the share of
 %           the steps that end at a trusted node where the coast went on
@@ -378,20 +396,31 @@ end
 seed_trusted = logical(o('mmf_seed_trusted', true));   % the schema default (tractography.mmf.seed_trusted; false on 2026-11-25 only)
 mask_stop    = logical(o('mmf_mask_stop', true));       % the schema default (tractography.mmf.mask_stop, 2026-11-27)
 fa_stop      = logical(o('mmf_fa_stop', true));         % the schema default (tractography.mmf.fa_stop, 2026-12-01)
-confidence   = lower(char(string(o('mmf_confidence', 'cl'))));   % the schema default (tractography.mmf.confidence, 2026-11-27)
-if ~any(strcmp(confidence, {'cl', 'csd_peaks', 'map'}))
-    error('mmf:confidence', 'nim_tractography_mmf: mmf.confidence must be cl, csd_peaks or map, not ''%s''.', confidence);
+confidence   = lower(char(string(o('mmf_confidence', 'cl_csd'))));   % the schema default (tractography.mmf.confidence, 2026-11-27; cl_csd since 2026-12-09, cl from 2026-12-04)
+if ~any(strcmp(confidence, {'cl', 'csd_peaks', 'cl_csd', 'map'}))
+    error('mmf:confidence', 'nim_tractography_mmf: mmf.confidence must be cl, csd_peaks, cl_csd or map, not ''%s''.', confidence);
 end
 confidence_file = char(string(o('mmf_confidence_file', '')));   % with mmf.confidence map (2026-11-27)
 if use_hold && strcmp(confidence, 'map') && isempty(confidence_file)
     error('mmf:confidence', 'nim_tractography_mmf: mmf.confidence map needs tractography.mmf.confidence_file (a NIfTI or MAT volume on the dataset grid).');
 end
-peak_ratio   = o('mmf_peak_ratio', 0);
+peak_ratio   = o('mmf_peak_ratio', 0.5);                 % the schema default (tractography.mmf.peak_ratio; 0 until 2026-12-09)
 if ~(isnumeric(peak_ratio) && isscalar(peak_ratio) && isreal(peak_ratio) && peak_ratio >= 0 && peak_ratio <= 1)
     error('mmf:confidence', 'nim_tractography_mmf: tractography.mmf.peak_ratio must be a number in [0, 1].');
 end
-if use_hold && strcmp(confidence, 'csd_peaks') && ~(isfield(nim, 'npeaks') && ~isempty(nim.npeaks) && isfield(nim, 'peak_w'))
-    error('mmf:confidence', ['nim_tractography_mmf: mmf.confidence csd_peaks needs the CSD peaks nim.npeaks and nim.peak_w ' ...
+confidence_asked = confidence;
+has_peaks = isfield(nim, 'npeaks') && ~isempty(nim.npeaks) && isfield(nim, 'peak_w');
+if use_hold && strcmp(confidence, 'cl_csd') && ~has_peaks
+    % Without the CSD the combined zone is the zone of CL (Sehun, 2026-12-09: "If there is no CSD, then
+    % use the CL zone."), as it is voxel by voxel where the CSD has no peak. cl_csd is the default, so a
+    % dataset whose peaks cannot be had (no diffusion signal to fit them from) is tracked, not refused.
+    warning('mmf:noCsd', ['nim_tractography_mmf: mmf.confidence cl_csd and this dataset has no CSD peaks (nim.npeaks, nim.peak_w; ' ...
+            'nim_field provisions them from tractography.csd.* where the dataset has the diffusion signal): ' ...
+            'the zone is that of the tensor CL alone, as with mmf.confidence cl.']);
+    confidence = 'cl';
+end
+if use_hold && strcmp(confidence, 'csd_peaks') && ~has_peaks
+    error('mmf:confidence', ['nim_tractography_mmf: mmf.confidence ' confidence ' needs the CSD peaks nim.npeaks and nim.peak_w ' ...
           '(provisioned by nim_field from tractography.csd.*).']);
 end
 if use_follow && ~(isfield(nim, 'peaks') && ~isempty(nim.peaks) && isfield(nim, 'npeaks') && ~isempty(nim.npeaks) && isfield(nim, 'peak_w'))
@@ -440,7 +469,7 @@ end
 % 'upsample' does to the field. NaN where there is no data: a tensor that was not fitted (eval
 % [0 0 0] at the mask edge), a voxel outside the mask or below the FA floor, whose tensor the
 % tract never reads.
-CLI = []; TSI = []; probes = zeros(0, 3); PK = [];
+CLI = []; TSI = []; CLI2 = []; TSI2 = []; probes = zeros(0, 3); PK = [];
 if use_hold
     L  = sort(double(nim.eval), 4, 'descend');
     if use_follow                                  % mmf.follow csd_peaks (2026-12-03): the peaks of the tissue voxels a tract may follow
@@ -448,16 +477,33 @@ if use_hold
     end
     if strcmp(confidence, 'csd_peaks')             % mmf.confidence csd_peaks (2026-11-27): 1 for one peak, 0 for two or more
         CL = csd_peak_confidence(nim, peak_ratio);
+    elseif strcmp(confidence, 'cl_csd')            % mmf.confidence cl_csd (2026-12-09): both, each read as alone; see confidence_at
+        CL  = (L(:, :, :, 1) - L(:, :, :, 2)) ./ L(:, :, :, 1);
+        CL2 = csd_peak_confidence(nim, peak_ratio);
     elseif strcmp(confidence, 'map')               % mmf.confidence map (2026-11-27): a given volume, e.g. an oracle crossing map
         CL = map_confidence(confidence_file, dims);
-    else                                           % mmf.confidence cl, the default
+    else                                           % mmf.confidence cl: the tensor alone (also cl_csd without CSD peaks)
         CL = (L(:, :, :, 1) - L(:, :, :, 2)) ./ L(:, :, :, 1);
     end
-    CL(~(L(:, :, :, 1) > 0) | ~prop | ~(double(nim.FA) >= termination_fa)) = NaN;
+    nodata = ~(L(:, :, :, 1) > 0) | ~prop | ~(double(nim.FA) >= termination_fa);
+    CL(nodata) = NaN;
     Ct = CL; Ct(isnan(CL)) = 0;                                     % interpolated over the tissue only: see confidence_at
     CLI = griddedInterpolant({1:dims(1), 1:dims(2), 1:dims(3)}, Ct, 'linear', 'none');
     TSI = griddedInterpolant({1:dims(1), 1:dims(2), 1:dims(3)}, double(~isnan(CL)), 'linear', 'none');
-    clear Ct
+    if strcmp(confidence, 'cl_csd')
+        % The second confidence, the CSD peak count, with interpolants of its own: a point is in the
+        % zone only where it is in the zone of cl AND in the zone of csd_peaks, each interpolated and
+        % eroded as when it is the only one (confidence_at takes the larger of the two). The voxel
+        % confidence below, for the zone of the voxels, is the larger of the two as well (max ignores
+        % NaN: in a tissue voxel without a CSD peak CL decides).
+        CL2(nodata) = NaN;
+        Ct = CL2; Ct(isnan(CL2)) = 0;
+        CLI2 = griddedInterpolant({1:dims(1), 1:dims(2), 1:dims(3)}, Ct, 'linear', 'none');
+        TSI2 = griddedInterpolant({1:dims(1), 1:dims(2), 1:dims(3)}, double(~isnan(CL2)), 'linear', 'none');
+        CL = max(CL, CL2);
+        clear CL2
+    end
+    clear Ct nodata
     if hold_guard > 0
         [a, b, c] = ndgrid([-1 1]);
         probes = hold_guard * [eye(3); -eye(3); [a(:) b(:) c(:)] / sqrt(3)];
@@ -547,7 +593,7 @@ fprintf('MMF: moving frames tractography (advanceFrame), order %d, mode %s%s, %s
 % loops, and nested functions would share this workspace).
 fld = struct('DI', {DI}, 'FAI', FAI, 'prop', prop, 'dims', dims, 'fa_min', termination_fa, 'delta', delta, ...
              'angle_off', angle_off, 'conn', conn, 'TI', {TI}, 'axes', conn_axes, ...
-             'CLI', CLI, 'TSI', TSI, 'probes', probes, 'hold_min', ifelse(use_hold, hold_min, -Inf), ...
+             'CLI', CLI, 'TSI', TSI, 'CLI2', CLI2, 'TSI2', TSI2, 'probes', probes, 'hold_min', ifelse(use_hold, hold_min, -Inf), ...
              'PK', PK, 'follow_tol', follow_tol);
 fprintf('MMF: connection %s (%s)\n', conn, ifelse(strcmp(conn, 'nodal'), ...
     'computed at the voxel nodes, interpolated', sprintf('central difference %.2g voxel of the interpolated field', delta)));
@@ -564,7 +610,7 @@ if use_hold
     end
     fprintf('MMF: %s through degenerate data, %s below %.3g (%.1f%% of the tissue voxels) eroded by %.3g voxel, from %d trusted nodes, %s, %s\n', ...
         ifelse(strcmp(hold_mode, 'hold'), 'MMF-4h holds the connection', 'MMF-4s marches the connection'), ...
-        ifelse(strcmp(confidence, 'csd_peaks'), sprintf('confidence csd_peaks (1 for one CSD peak, peak_ratio %g)', peak_ratio), ifelse(strcmp(confidence, 'map'), sprintf('confidence map %s', confidence_file), 'CL')), hold_min, 100 * zone_fraction, hold_guard, hold_k, ...
+        ifelse(strcmp(confidence, 'csd_peaks'), sprintf('confidence csd_peaks (1 for one CSD peak, peak_ratio %g)', peak_ratio), ifelse(strcmp(confidence, 'cl_csd'), sprintf('confidence cl_csd (the zone is the overlap of the zones of CL and of the CSD peaks, peak_ratio %g)', peak_ratio), ifelse(strcmp(confidence, 'map'), sprintf('confidence map %s', confidence_file), ifelse(strcmp(confidence_asked, 'cl_csd'), 'CL (mmf.confidence cl_csd without CSD peaks: the zone of CL alone)', 'CL')))), hold_min, 100 * zone_fraction, hold_guard, hold_k, ...
         ifelse(isfinite(coast_max), sprintf('at most %.3g voxels of arc', coast_max), 'no cap of the coast'), ...
         ifelse(seed_grace > 0, sprintf('no exit test, the data read for %.3g voxel from every seed (seed_grace)', seed_grace), 'no exit test'));
     if isfinite(agree_tol)
@@ -701,7 +747,7 @@ meta.n_seeds     = n_seeds;
 meta.mmf = struct('order', order, 'mode', mode, 'reanchor_tol', rtol, 'twist', 'zero', 'planar', plane, ...
                   'max_turn_rad', ifelse(angle_off, Inf, maxTurn), 'gradient_delta', delta, 'connection', conn, 'kernel', kernel, ...
                   'hold', hold_mode, 'hold_min', hold_min, 'hold_k', hold_k, 'hold_guard', hold_guard, 'zone_fraction', zone_fraction, ...
-                  'coast_max', coast_max, 'agree_tol', ifelse(use_hold, agree_tol, Inf), 'coasted_on_fraction', n_on / max(n_st, 1), 'follow', ifelse(use_hold, follow, 'none'), 'follow_tol', follow_tol, 'guided_fraction', n_gu / max(n_st, 1), 'seed_trusted', seed_trusted, 'seed_grace', ifelse(use_hold, seed_grace, 0), 'mask_stop', mask_stop, 'fa_stop', fa_stop, 'confidence', ifelse(use_hold, confidence, 'none'), 'peak_ratio', peak_ratio, 'confidence_file', ifelse(use_hold && strcmp(confidence, 'map'), confidence_file, ''), ...
+                  'coast_max', coast_max, 'agree_tol', ifelse(use_hold, agree_tol, Inf), 'coasted_on_fraction', n_on / max(n_st, 1), 'follow', ifelse(use_hold, follow, 'none'), 'follow_tol', follow_tol, 'guided_fraction', n_gu / max(n_st, 1), 'seed_trusted', seed_trusted, 'seed_grace', ifelse(use_hold, seed_grace, 0), 'mask_stop', mask_stop, 'fa_stop', fa_stop, 'confidence', ifelse(use_hold, confidence, 'none'), 'confidence_asked', ifelse(use_hold, confidence_asked, 'none'), 'peak_ratio', peak_ratio, 'confidence_file', ifelse(use_hold && strcmp(confidence, 'map'), confidence_file, ''), ...
                   'reanchored_fraction', n_re / max(n_st, 1), 'coasted_fraction', n_co / max(n_st, 1), 'seeds_alive', nnz(alive_seed), ...
                   'seeds_skipped', struct('reason', {reshape(names(has), [], 1)}, 'count', {skipped_cnt(has)}));
 tt = term(alive_seed, :); tt = tt(:); tt = tt(~cellfun(@isempty, tt));
@@ -947,13 +993,25 @@ xi  = X(inside, :);
 vox = min(max(round(xi), 1), fld.dims);
 fa  = fld.FAI(xi(:, 1), xi(:, 2), xi(:, 3));
 ok  = fld.prop(sub2ind(fld.dims, vox(:, 1), vox(:, 2), vox(:, 3))) & fa >= fld.fa_min;
-ci  = fld.CLI(xi(:, 1), xi(:, 2), xi(:, 3)) ./ fld.TSI(xi(:, 1), xi(:, 2), xi(:, 3));
-for q = 1:size(fld.probes, 1)
-    pq = xi + fld.probes(q, :);
-    ci = min(ci, fld.CLI(pq(:, 1), pq(:, 2), pq(:, 3)) ./ fld.TSI(pq(:, 1), pq(:, 2), pq(:, 3)));
+ci  = eroded_confidence(xi, fld.CLI, fld.TSI, fld.probes);
+if ~isempty(fld.CLI2)
+    % mmf.confidence cl_csd (2026-12-09): the larger of the two confidences, so that the point is below
+    % the floor only where both are, that is in the zone of cl and in the zone of csd_peaks. max ignores
+    % NaN: where the CSD has no data (no tissue voxel with a peak around the point) CL decides.
+    ci = max(ci, eroded_confidence(xi, fld.CLI2, fld.TSI2, fld.probes));
 end
 ci(~ok) = NaN;
 c(inside) = ci;
+end
+
+function ci = eroded_confidence(xi, CLI, TSI, probes)
+% A voxel confidence at the rows of xi: interpolated over the voxels that have one (CLI the values with
+% zero elsewhere, TSI 1 where there is one), and the smallest of the point and the probes around it.
+ci = CLI(xi(:, 1), xi(:, 2), xi(:, 3)) ./ TSI(xi(:, 1), xi(:, 2), xi(:, 3));
+for q = 1:size(probes, 1)
+    pq = xi + probes(q, :);
+    ci = min(ci, CLI(pq(:, 1), pq(:, 2), pq(:, 3)) ./ TSI(pq(:, 1), pq(:, 2), pq(:, 3)));
+end
 end
 
 function reason = why_stopped(stop, P, F, hh, fld, xdrop)

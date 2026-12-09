@@ -151,14 +151,14 @@ same for the fields a tracker is expected to honour.
 | `mmf_mode` | `mmf.mode` | how the carried frame relates to the data frame (`transport`, `reanchor`, `adaptive`); `mmf` only |
 | `mmf_reanchor_tol` | `mmf.reanchor_tol` | drift (radians) between the carried and the data's `e1` at which the adaptive mode re-anchors; `mmf` only |
 | `mmf_hold` | `mmf.hold` | how a tract crosses degenerate data: `march` (MMF-4s, the default); reads `nim.eval`; `mmf` only |
-| `mmf_hold_min`, `mmf_hold_k`, `mmf_hold_guard` | `mmf.*` | confidence floor, trusted nodes of the ring, erosion radius (voxels); `mmf` only |
+| `mmf_hold_min`, `mmf_hold_k`, `mmf_hold_guard` | `mmf.*` | confidence floor, trusted nodes of the buffer, erosion radius (voxels); `mmf` only |
 | `mmf_coast_max` | `mmf.coast_max` | longest coast (voxels of arc); `mmf` only |
 | `mmf_exit_tol`, `mmf_exit_delay` | `mmf.*` | obsolete since 2026-11-23: accepted and ignored, a warning when finite, resp. not 0 (there is no exit test and no coast beyond the zone); `mmf` only |
 | `mmf_seed_trusted` | `mmf.seed_trusted` | with the scheme on, `true` = a seed in the zone is not tracked (`seeds_skipped`: `zone`); default `true`; `mmf` only |
 | `mmf_mask_stop` | `mmf.mask_stop` | `true` = a half-track ends at its last node inside the propagation mask (`outside_mask`); default `true`; `mmf` only |
 | `mmf_fa_stop` | `mmf.fa_stop` | `true` = a half-track ends at its last node before the first one whose interpolated FA is below `termination_fa` (`fa`); default `true`; `mmf` only |
-| `mmf_confidence` | `mmf.confidence` | `cl` (default, CL of the tensor), `csd_peaks` (1 for one CSD peak, 0 for two or more; needs `nim.npeaks`, `nim.peak_w`) or `map` (the volume in `mmf_confidence_file`); `mmf` only |
-| `mmf_peak_ratio` | `mmf.peak_ratio` | with `csd_peaks`: a peak counts when its weight is at least this fraction of the largest (default 0 = every peak); `mmf` only |
+| `mmf_confidence` | `mmf.confidence` | `cl_csd` (default since 2026-12-09, the zone of MMF-4s: untrusted only where CL of the tensor is below `mmf_hold_min` and the CSD has two or more peaks; reads `nim.npeaks`, `nim.peak_w`, and without them takes `cl` with the warning `mmf:noCsd`), `cl` (CL of the tensor alone), `csd_peaks` (1 for one CSD peak, 0 for two or more; needs `nim.npeaks`, `nim.peak_w`) or `map` (the volume in `mmf_confidence_file`); `mmf` only |
+| `mmf_peak_ratio` | `mmf.peak_ratio` | with `cl_csd` and `csd_peaks`: a peak counts when its weight is at least this fraction of the largest (default 0.5 since 2026-12-09; 0 = every peak); `mmf` only |
 | `mmf_confidence_file` | `mmf.confidence_file` | with `map`: the confidence volume, NIfTI or MAT (variable `confidence`), on the dataset grid; `mmf` only |
 | `mmf_seed_grace` | `mmf.seed_grace` | with the scheme on, voxels of arc from the seed over which each half-track reads the data whatever the confidence (default 0 = none); `mmf` only |
 | `mmf_gradient_delta` | `mmf.gradient_delta` | central-difference step (voxels) for the derivative of the interpolated principal axis that forms the connection; `mmf` only |

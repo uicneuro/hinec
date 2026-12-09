@@ -29,3 +29,5 @@ tractography:
     hold: none            # MMF-4a, the adaptive mode alone (the schema default is march)
     hold_k: 3             # the buffer and the re-anchoring of the schema until 2026-12-04, which the
     agree_tol: inf        # tests of the tracker were written for (MMF-4s has 18 and 0.6 since)
+    confidence: cl        # the zone of the tensor CL alone and every CSD peak counted, the schema
+    peak_ratio: 0         # defaults until 2026-12-09 (MMF-4s has the combined zone cl_csd and 0.5 since)

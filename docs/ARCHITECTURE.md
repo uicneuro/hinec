@@ -648,8 +648,8 @@ tractography:
     mode: transport | reanchor | adaptive # default adaptive
     reanchor_tol: 0.2                     # radians
     gradient_delta: 0.001                 # voxels
-    hold: none | hold | march             # default march (MMF-4s: confidence cl, hold_k 18, agree_tol 0.6
-                                          # since 2026-12-04); hold_min, hold_k, hold_guard, agree_tol,
+    hold: none | hold | march             # default march (MMF-4s: hold_k 18 and agree_tol 0.6 since
+                                          # 2026-12-04, confidence cl_csd since 2026-12-09); hold_min, hold_k, hold_guard, agree_tol,
                                           # coast_max goes with it (exit_tol, exit_delay: obsolete, ignored)
     follow: none | csd_peaks              # default none; csd_peaks with march and confidence csd_peaks is MMF-4c: inside the zone follow
                                           # the CSD peak nearest the heading within follow_tol (radians), and

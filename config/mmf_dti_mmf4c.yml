@@ -7,7 +7,8 @@
 # the schema defaults of MMF-4s. The CSD peaks are fitted by step 2 from
 # tractography.csd.* and cached beside the nim. See docs/MMF_TRACTOGRAPHY.md.
 #
-#   mmf.confidence csd_peaks   the zone of the CSD peaks (the schema default cl is MMF-4s)
+#   mmf.confidence csd_peaks   the zone of the CSD peaks alone (the schema default, the
+#                              combined zone cl_csd, is MMF-4s)
 #   mmf.peak_ratio 0.5         a peak counts when its weight is at least half of the
 #                              largest of its voxel, as on the FiberCup phantom
 #   mmf.follow csd_peaks       in the zone follow the CSD peak nearest the heading, within
