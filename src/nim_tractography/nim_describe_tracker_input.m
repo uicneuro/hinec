@@ -305,6 +305,7 @@ function [groups, d] = options_dictionary()
     d.mmf_peak_ratio     = {'tractography.mmf.peak_ratio', 'mmf only, with cl_csd or csd_peaks: a peak counts when its weight is at least this fraction of the largest (default 0.5; 0 = every peak)'};
     d.mmf_seed_follow    = {'tractography.mmf.seed_follow', 'mmf only: with hold or march, true = every seed is tracked and a seed in the zone reads the data like MMF-4a until its first trusted node (default false)'};
     d.mmf_seed_peak      = {'tractography.mmf.seed_peak', 'mmf only: with seed_follow and follow csd_peaks, a seed in the zone starts on its largest CSD peak and follows the peaks until trusted (default true)'};
+    d.mmf_seed_highest_peak = {'tractography.mmf.seed_highest_peak', 'mmf only: MMF-4sc: every seed is tracked; a seed in the zone starts on its largest CSD peak and follows the largest peak within follow_tol of its heading until its first trusted node, then MMF-4s (default false)'};
     d.mmf_seed_borrow    = {'tractography.mmf.seed_borrow', 'mmf only: scheme 3: every seed is tracked in two passes, a seed in the zone borrows heading and curvature from the nearest node of a tract from trusted seeds (a trial; default false)'};
     d.mmf_seed_grace     = {'tractography.mmf.seed_grace', 'mmf only: with hold or march, voxels of arc from the seed over which the data are read whatever the confidence (default 0 = none)'};
     d.trace     = {'tractography.debug.trace', 'record a per-step trace (position, direction, FA, turn, stop reason) into meta.trace'};
@@ -323,7 +324,7 @@ function [groups, d] = options_dictionary()
     groups(end+1) = struct('title', 'ACT', 'fields', {{'act_enabled','wm_mask','gm_mask','csf_mask'}});
     groups(end+1) = struct('title', 'field construction (consumed in step 2, not by the tracker)', 'fields', ...
         {{'planar','csd_lmax','csd_peaks_file','csd_max_peaks','csd_peak_thresh','csd_peak_min_sep','csd_n_iter'}});
-    groups(end+1) = struct('title', 'mmf', 'fields', {{'mmf_mode','mmf_reanchor_tol','mmf_gradient_delta','mmf_connection','mmf_max_turn','mmf_hold','mmf_hold_min','mmf_hold_k','mmf_hold_guard','mmf_coast_max','mmf_agree_tol','mmf_follow','mmf_follow_tol','mmf_exit_tol','mmf_exit_delay','mmf_seed_trusted','mmf_seed_follow','mmf_seed_peak','mmf_seed_borrow','mmf_seed_grace','mmf_mask_stop','mmf_fa_stop','mmf_confidence','mmf_peak_ratio','mmf_confidence_file'}});
+    groups(end+1) = struct('title', 'mmf', 'fields', {{'mmf_mode','mmf_reanchor_tol','mmf_gradient_delta','mmf_connection','mmf_max_turn','mmf_hold','mmf_hold_min','mmf_hold_k','mmf_hold_guard','mmf_coast_max','mmf_agree_tol','mmf_follow','mmf_follow_tol','mmf_exit_tol','mmf_exit_delay','mmf_seed_trusted','mmf_seed_follow','mmf_seed_highest_peak','mmf_seed_peak','mmf_seed_borrow','mmf_seed_grace','mmf_mask_stop','mmf_fa_stop','mmf_confidence','mmf_peak_ratio','mmf_confidence_file'}});
     groups(end+1) = struct('title', 'stitching', 'fields', {{'stitching'}});
     groups(end+1) = struct('title', 'post-processing (steps 5-6, not read by the tracker)', 'fields', ...
         {{'include_roi','exclude_roi','roi_filter_mode','roi_filter_dilate','endpoints_in','contained_in','any_in', ...

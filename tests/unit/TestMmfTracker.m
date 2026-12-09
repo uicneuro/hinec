@@ -1763,6 +1763,43 @@ classdef TestMmfTracker < matlab.unittest.TestCase
             evalc('[T0, meta0] = nim_tractography_mmf(nim, o);');
             tc.verifyFalse(meta0.mmf.seed_peak);
         end
+        function mmf4scFollowsTheLargestPeakFromAZoneSeedOnly(tc)
+            % mmf.seed_highest_peak (MMF-4sc, 2026-12-09): every seed is tracked; a seed in the
+            % zone starts on the largest CSD peak of its voxel (the peak along the circle; the
+            % radial one has 0.8 of its weight) and follows the largest peak within follow_tol
+            % until trusted data, so it stays on its circle; a tract from a trusted seed that
+            % enters the zone coasts on its buffer and never takes the peaks (that is MMF-4c).
+            [nim, r, phi] = tc.spiralNim(pi/2);
+            sector = phi > deg2rad(60) & phi < deg2rad(80);
+            dims = size(nim.FA); dx = r .* cos(phi); dy = r .* sin(phi);
+            along  = cat(4, -dy ./ r, dx ./ r, zeros(dims));
+            radial = cat(4, dx ./ r, dy ./ r, zeros(dims));
+            nim = tc.withPeaks(tc.degenerate(nim, sector), along, radial, sector, 0.8);
+            seed = false(dims);
+            seed(round(tc.C + 15), round(tc.C), 5) = true;              % phi = 0: trusted; its tract runs into the sector
+            seed(36, 45, 5) = true;                                      % phi = 69 deg: in the sector
+            o = tc.holdOpts('march'); o.seed_mask = seed; o.trace = true; o.trace_max = 0;
+            o.mmf_confidence = 'cl'; o.mmf_seed_highest_peak = true;
+            evalc('[T, meta] = nim_tractography_mmf(nim, o);');
+            evalc('nim_check_tracker_output(T, meta);');
+            tc.assertNumElements(T, 2, 'every seed is tracked');
+            tc.verifyTrue(meta.mmf.seed_highest_peak);
+            tc.verifyTrue(meta.mmf.seed_follow);
+            P = T{2}; r0 = norm([36 45] - tc.C);
+            d = abs(sqrt(sum((P(:, 1:2) - tc.C) .^ 2, 2)) - r0);
+            tc.verifyLessThan(max(d), 0.5, 'the zone seed stays on its circle, started on the largest peak');
+            rz = meta.trace(2).forward;
+            j = find(rz.confidence >= meta.mmf.hold_min, 1);
+            tc.verifyTrue(all(rz.guided(2:j-1)), 'the zone nodes before trusted data follow the largest peak');
+            if j < numel(rz.guided)
+                tc.verifyFalse(any(rz.guided(j:end)), 'no peak followed after the first trusted node');
+            end
+            for dd = {'forward', 'backward'}
+                tc.verifyFalse(any(meta.trace(1).(dd{1}).guided), ['the trusted seed never follows a peak (' dd{1} ')']);
+            end
+            o.mmf_follow = 'csd_peaks';
+            tc.verifyError(@() nim_tractography_mmf(nim, o), 'mmf:follow', 'not with MMF-4c');
+        end
         function aZoneSeedBorrowsTheStartOfANearbyTract(tc)
             % mmf.seed_borrow (scheme 3, a trial, 2026-12-08): the seeds in trusted data are
             % tracked first; a seed in the zone then starts on the heading and curvature of the

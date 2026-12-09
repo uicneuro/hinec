@@ -234,6 +234,11 @@ MMF-4c, and compares them on the seeds that both zones trust (MMF-4s and MMF-4c 
 only the seeds in trusted data). The schema default of `mmf.follow` stays `none`. On
 brain data MMF-4c is `mmf_dti_mmf4c.yml`.
 
+`fibercup_mmf4sc.yml` (a trial, 2026-12-09) is `fibercup_mmf4s.yml` with
+`mmf.seed_highest_peak: true`, MMF-4sc: every seed is tracked, and a seed in the zone
+follows the largest CSD peak (within `mmf.follow_tol` of its heading) until trusted data,
+where MMF-4s takes over. Off by default.
+
 ### Dataset configs — `<dataset>[_variant].yml`  (for `run_hinec.sh`)
 
 | Config | What it builds |

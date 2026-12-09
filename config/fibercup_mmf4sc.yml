@@ -1,0 +1,54 @@
+# fibercup_mmf4sc — MMF-4sc on the FiberCup phantom (a trial, 2026-12-09).
+#
+# MMF-4sc is MMF-4s (config/fibercup_mmf4s.yml, the combined zone cl_csd, 18 nodes,
+# 0.6 rad, hold_min 0.2) that tracks every seed (Sehun, 2026-12-09):
+#
+#   - a seed in trusted data is tracked by MMF-4s as usual (it starts on the tensor axis);
+#   - a seed in the zone starts on the largest CSD peak of its voxel and follows, node by
+#     node, the largest CSD peak within mmf.follow_tol (0.6 rad) of its heading until its
+#     first trusted node; from there MMF-4s applies as usual. Where no peak lies within
+#     0.6 rad it reads the data like MMF-4a;
+#   - a tract that has reached trusted data and enters the zone again coasts on its
+#     buffer, as in MMF-4s (following peaks there is MMF-4c, a different scheme).
+#
+#   ./bin/run_tractography.sh fibercup_mmf4sc --source data/fibercup/hinec_pipeline/fibercup.mat
+#   python3 scripts/fibercup_score.py <run dir>
+#
+# The same as config/fibercup_mmf4s.yml --set mmf.seed_highest_peak=true.
+#
+# Canonical nested schema. Only non-default values appear here.
+
+tractography:
+  algorithm: mmf
+  field: dti
+  planar: xy              # the phantom is flat: track in the plane of its slices (config/fibercup.yml)
+  act: false
+  integrator:
+    method: rk4
+    step: 0.1666666667
+  interpolation:
+    method: spline        # C2 kernel: the connection is a derivative of the field
+  seeding:
+    density: 49
+    strategy: uniform
+    fa_min: 0
+  termination:
+    fa_min: 0.03
+    angle_max: 0
+    max_arc: 60
+    min_arc: 0
+  output:
+    arc_step: 0
+  csd:
+    lmax: 8
+    peak_thresh: 0.1
+  mmf:
+    mode: adaptive
+    reanchor_tol: 0.2
+    hold: march
+    hold_min: 0.2
+    hold_k: 18
+    confidence: cl_csd      # the combined zone: CL below hold_min AND 2+ CSD peaks (default of MMF-4s, 2026-12-09)
+    peak_ratio: 0.5         # a CSD peak counts when it is at least half the largest of its voxel
+    agree_tol: 0.6
+    seed_highest_peak: true # MMF-4sc: every seed; a seed in the zone follows the largest CSD peak until trusted data

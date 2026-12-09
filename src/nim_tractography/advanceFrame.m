@@ -258,6 +258,13 @@ function [tracts, frames, info] = advanceFrame(w, mf, dom, seeds, dir0, h, smax,
 %                 the data as with 'SeedFollow' alone, and takes the guide
 %                 again at the next node of the zone that has one. All this
 %                 until its first trusted node.
+%       'GuideFollowOnly'
+%                 with 'Guide' and 'SeedFollow' (2026-12-09, MMF-4sc): true =
+%                 only a tract still following from its seed in the zone
+%                 ('SeedFollow', before its first trusted node) takes the
+%                 guide; a tract that has reached trusted data and enters the
+%                 zone again coasts on its buffer as without 'Guide'. Default
+%                 false (every node of the zone takes the guide: MMF-4c).
 %       'SeedBorrow'
 %                 the hold scheme (2026-12-08, scheme 3, a trial): a struct with
 %                 H and K [nseed x spacedim] (NaN rows: none), the heading and
@@ -515,6 +522,7 @@ confidence = [];             % the hold scheme: confidence of the data (handle o
 holdMin    = 0.2;
 seedFollow = false;          % the hold scheme: a seed in the zone reads the data until its first trusted node ('SeedFollow', 2026-12-08)
 seedBorrow = [];             % 'SeedBorrow' (2026-12-08, scheme 3): heading H and curvature K borrowed from a nearby tract
+guideFO    = false;          % 'GuideFollowOnly' (2026-12-09, MMF-4sc): the guide only for tracts following from their seed in the zone
 seedHead   = [];             % 'SeedHeading' (2026-12-08): the starting direction of a seed in the zone that follows the guide
 seedGrace  = 0;              % the hold scheme: arc length from the seed over which the data are read whatever the confidence ('SeedGrace', 2026-11-25)
 holdK      = 3;
@@ -569,6 +577,11 @@ for n = 1:2:numel(varargin)
             seedFollow = logical(val);
         case 'seedborrow'
             seedBorrow = val;
+        case 'guidefollowonly'
+            if ~(islogical(val) || isnumeric(val)) || ~isscalar(val)
+                error('advanceFrame:badOptions', '''GuideFollowOnly'' must be true or false.');
+            end
+            guideFO = logical(val);
         case 'seedheading'
             seedHead = double(val);
         case 'seedgrace'
@@ -684,6 +697,9 @@ useHold = ~isempty(evalCL);
 useGuide = ~isempty(guide);                           % 'Guide' (2026-12-03): the tract follows a direction of the data in the zone
 if useGuide && ~useHold
     error('advanceFrame:badOptions', '''Guide'' belongs to the hold scheme: give ''Confidence'' as well.');
+end
+if guideFO && ~(useGuide && seedFollow)
+    error('advanceFrame:badOptions', '''GuideFollowOnly'' needs ''Guide'' and ''SeedFollow''.');
 end
 if seedFollow && seedGrace > 0
     error('advanceFrame:badOptions', '''SeedFollow'' and ''SeedGrace'' > 0 do not go together: give one of them.');
@@ -934,7 +950,7 @@ for n = 1:nstep
     [ka, ta, th] = curvatureTwist(Om1, m);
     gE = false(numel(idx), 1);                  % 'Guide' (2026-12-03): rows whose end node follows the guide
     if useGuide
-        rowsG = find(zoneE);                    % the nodes of the zone: by the confidence, without data, or held by 'AgreeTol'
+        rowsG = find(zoneE & (~guideFO | follow(idx)));   % the nodes of the zone: by the confidence, without data, or held by 'AgreeTol' ('GuideFollowOnly': of the tracts still following from their seed)
         if ~isempty(rowsG)
             a = reshape(En(rowsG, 1, :), numel(rowsG), spacedim);
             [g, okg] = guideAt(guide, Xn(rowsG, 1:expdim), a, guideTol);
