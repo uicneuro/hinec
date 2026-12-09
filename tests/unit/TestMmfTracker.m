@@ -641,11 +641,8 @@ classdef TestMmfTracker < matlab.unittest.TestCase
             % The options of config/mmf_dti_march.yml (and of the fixture mmf_dti_4h.yml) on the phantoms.
             o = tc.Opts; o.mmf_connection = 'nodal'; o.mmf_hold = scheme; o.mmf_reanchor_tol = 0.2;
             o.step_size = 0.2; o.max_arc = 40; o.max_steps = 200;
-            % mmf.seed_borrow (scheme 3) is the schema default since 2026-12-09; the tests of the
-            % scheme itself run without it (seeds only in trusted data, mmf.seed_trusted), and
-            % those of seed_borrow switch it on.
-            if isfield(o, 'mmf_seed_borrow'), tc.verifyTrue(o.mmf_seed_borrow, 'the schema default (true) reaches the options'); end
-            o.mmf_seed_borrow = false;
+            % mmf.seed_borrow (scheme 3, a trial) is off by default (on for some hours on 2026-12-09).
+            if isfield(o, 'mmf_seed_borrow'), tc.verifyFalse(o.mmf_seed_borrow, 'the schema default (false) reaches the options'); end
         end
         function nim = degenerate(~, nim, zone)
             % The voxels of zone become crossings fitted as pancakes: CL = 0 and the

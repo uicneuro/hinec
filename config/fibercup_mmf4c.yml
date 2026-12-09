@@ -27,9 +27,10 @@
 #
 # A test of this phantom runs four schemes side by side: RK4 and MMF-4a (their --set
 # lines are in the header of config/fibercup_mmf4s.yml), MMF-4s (that config) and MMF-4c
-# (this one). Since 2026-12-09 MMF-4s and MMF-4c track every seed (mmf.seed_borrow, the
-# schema default: a seed in the zone borrows its start from the tracts of the trusted seeds).
-# With --set mmf.seed_borrow=false they track only the seeds in trusted data, as until 2026-12-05.
+# (this one). MMF-4s and MMF-4c track only the seeds in trusted data, and their zones
+# trust different seeds, so the four are compared on the seeds that both zones trust.
+# --set mmf.seed_follow=true tracks every seed (MMF-4c: a seed in the zone starts on its
+# largest CSD peak, scheme 1); --set mmf.seed_borrow=true is scheme 3, a trial (2026-12-08).
 #
 # These are settings of this phantom. On brain data MMF-4c is config/mmf_dti_mmf4c.yml
 # (the schema defaults of MMF-4s with the CSD peaks for the zone and the direction in it).

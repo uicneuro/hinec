@@ -351,7 +351,7 @@ tractography:
     # exit_tol: 0.5          # obsolete since 2026-11-23: ignored, there is no exit
                              # test (a tract leaving the zone is always re-anchored)
     seed_trusted: true       # true: with hold or march, a seed in the zone is not tracked
-    seed_borrow: true        # scheme 3 (default since 2026-12-09): every seed is tracked; a seed in the zone
+    seed_borrow: false       # scheme 3, a trial: true = every seed is tracked; a seed in the zone
                              # borrows heading and curvature from the tracts of the trusted seeds
     seed_follow: false       # every seed is tracked; a seed in the zone reads the data until trusted
     seed_peak: true          # scheme 1 (MMF-4c with seed_follow): such a seed starts on its largest CSD peak
