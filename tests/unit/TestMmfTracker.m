@@ -815,10 +815,11 @@ classdef TestMmfTracker < matlab.unittest.TestCase
             tc.verifyError(@() nim_tractography_mmf(nim, o), 'mmf:confidence');
         end
         function theOverlapOfClAndCsdPeaksIsAConfidence(tc)
-            % mmf.confidence cl_csd (2026-12-09): a voxel is untrusted only where CL is below
-            % hold_min AND the CSD has two or more peaks. With two peaks in every tissue voxel
-            % the zone is that of CL; with two peaks only in the pancakes too; with one peak
-            % everywhere there is no zone, whatever CL says.
+            % mmf.confidence cl_csd (2026-12-09): a point is untrusted only where CL is below
+            % hold_min AND the CSD has two or more peaks (the overlap of the zones of cl and of
+            % csd_peaks). With two peaks in every tissue voxel the zone is that of CL; with two
+            % peaks only in the pancakes too; with one peak everywhere there is no zone,
+            % whatever CL says.
             nim = make_synthetic_nim('crossing');
             L = sort(nim.eval, 4, 'descend'); cl = (L(:, :, :, 1) - L(:, :, :, 2)) ./ L(:, :, :, 1);
             crossing = nim.FA > 0 & cl < 0.2;
@@ -849,6 +850,37 @@ classdef TestMmfTracker < matlab.unittest.TestCase
             tc.verifyEqual(m7.mmf.zone_fraction, 0);
             n1 = rmfield(nim, {'npeaks', 'peak_w'});
             tc.verifyError(@() nim_tractography_mmf(n1, o), 'mmf:confidence');
+        end
+        function theSeedsOfClCsdAreThoseOfClOrOfCsdPeaks(tc)
+            % mmf.confidence cl_csd (2026-12-09): the zone is the overlap of the zone of cl and
+            % the zone of csd_peaks, each read as when it is the only confidence, so a seed is
+            % tracked exactly when cl or csd_peaks tracks it. On the crossing fixture the CL
+            % zone is the pancakes (x 40 to 46 of the bundle along x); the CSD is given two
+            % peaks in x 43 to 50 of that bundle, half of the pancakes and a stretch of the
+            % single bundle beyond them, so the overlap is x 43 to 46.
+            nim = make_synthetic_nim('crossing');
+            L = sort(nim.eval, 4, 'descend'); cl = (L(:, :, :, 1) - L(:, :, :, 2)) ./ L(:, :, :, 1);
+            crossing = nim.FA > 0 & cl < 0.2;
+            tc.assumeTrue(all(all(crossing(40:46, 27:33, 3))) && ~any(any(crossing([36:39 47:54], 27:33, 3))), 'the pancakes are x 40 to 46 of the bundle along x');
+            nim.npeaks = ones(size(nim.FA)); nim.npeaks(43:50, 27:33, :) = 2;
+            nim.peak_w = zeros([size(nim.FA) 3]); nim.peak_w(:, :, :, 1) = 1; nim.peak_w(:, :, :, 2) = 0.6;
+            o = tc.holdOpts('march');
+            o.seed_mask = false(size(nim.FA)); o.seed_mask(36:54, 27:33, 3) = true; o.seed_density = 1;
+            o.max_arc = 2; o.max_steps = 10;
+            kinds = {'cl', 'csd_peaks', 'cl_csd'}; idx = cell(1, 3); nz = zeros(1, 3);
+            for k = 1:3
+                o.mmf_confidence = kinds{k};
+                evalc('[~, m] = nim_tractography_mmf(nim, o);');
+                tc.assertEqual(numel(m.seed_index), m.mmf.seeds_alive, [kinds{k} ': every seed tracked gives a tract']);
+                idx{k} = m.seed_index(:)';
+                j = strcmp(m.mmf.seeds_skipped.reason, 'zone');
+                if any(j), nz(k) = m.mmf.seeds_skipped.count(j); end
+            end
+            tc.verifyEqual(idx{3}, union(idx{1}, idx{2}), 'tracked with cl_csd = tracked with cl or with csd_peaks');
+            tc.verifyGreaterThan(numel(idx{3}), numel(idx{1}), 'cl_csd tracks seeds that cl skips');
+            tc.verifyGreaterThan(numel(idx{3}), numel(idx{2}), 'cl_csd tracks seeds that csd_peaks skips');
+            tc.verifyGreaterThan(nz(3), 0, 'the overlap of the two zones still holds seeds');
+            tc.verifyLessThan(nz(3), min(nz(1), nz(2)), 'and fewer than either zone alone');
         end
         function aConfidenceMapIsReadFromAFile(tc)
             % mmf.confidence map (2026-11-27): the confidence read from a MAT or NIfTI volume on
