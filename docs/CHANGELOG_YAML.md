@@ -24,6 +24,58 @@
   1.16 (scheme 1: 15.7 / 3.9 / 80.4 / 1.17; valid seeds only: 22.8 / 2.8 / 74.3 / 1.07);
   MMF-4s 8.9 / 0.8 / 90.3 / 1.28 (valid seeds only: 11.5 / 0.3 / 88.2 / 1.25).
 
+## 2026-12-09 - the combined zone is the default of MMF-4s: `mmf.confidence` `cl_csd`, `mmf.peak_ratio` 0.5
+
+- Decided on 2026-12-09, after the FiberCup test of that day: the confidence zone of
+  MMF-4s is the combined zone, for every dataset. The schema default of
+  `tractography.mmf.confidence` is now `cl_csd` (it was `cl` since 2026-12-04) and that
+  of `tractography.mmf.peak_ratio` is 0.5 (it was 0), the ratio of every test of the
+  CSD-peak zone since 2026-12-02. So `algorithm: mmf` alone, `config/mmf_dti_march.yml`
+  and `config/fibercup_mmf4s.yml` run MMF-4s with a zone where the tensor CL is below
+  `hold_min` 0.2 AND the CSD has two or more peaks that count. The buffer (18 nodes), the
+  re-anchor rule (0.6 rad) and `hold_min` 0.2 are unchanged. In the zone MMF-4s still
+  coasts on its buffer and never follows a peak (that is MMF-4c).
+- **What changes for a run.** MMF-4s now needs the CSD peaks: step 2 (`nim_field`) fits
+  them from `tractography.csd.*` and caches them beside the nim, as it does for MMF-4c
+  (about two minutes, once, on ISMRM 2015). MMF-4s is no longer a scheme that reads the
+  tensor alone: the tensor still gives every direction it takes, and the CSD only says
+  where the tensor is not to be trusted. The zone of 2026-12-04 to 2026-12-09 is
+  `--set mmf.confidence=cl`.
+- **Without CSD the zone is that of CL.** For a dataset whose CSD peaks cannot be had (no
+  diffusion signal in the nim to fit them from, or the fit fails) `nim_field` prints the
+  reason and goes on, and the tracker takes `mmf.confidence cl` with the warning
+  `mmf:noCsd`; `meta.mmf.confidence` is then `cl` and the new `meta.mmf.confidence_asked`
+  is `cl_csd`. A voxel without a peak, in a dataset that has peaks, is decided by CL.
+  `csd_peaks` (MMF-4c) must still have the peaks, and a `csd.peaks_file` that is missing
+  or invalid stays an error.
+- `config/fibercup_mmf4s.yml` sets `mmf.confidence: cl_csd` (it had `cl` since
+  2026-12-05) and gives the options of the FiberCup run of 2026-12-09 (`fibercup_mmf4s
+  --set mmf.confidence=cl_csd` at 8879139). On the 39 748 seeds it tracks: VC 16.0%, IC
+  3.2%, NC 80.8%, overall 1.17, all 7 bundles; RK4 on the same seeds 17.7 / 19.9 / 62.3,
+  1.05, and MMF-4a 17.1 / 17.7 / 65.2, 1.07; MMF-4s with the CL zone (12 066 seeds) 11.5
+  / 0.3 / 88.2, 1.25 (`docs/MMF_TRACTOGRAPHY.md`, "The combined zone of MMF-4s"). ISMRM
+  2015 has not been run with the combined zone.
+- The test fixtures pin `confidence: cl` and `peak_ratio: 0`, the defaults their tests
+  were written for. New unit tests: `withoutCsdPeaksTheCombinedZoneIsTheZoneOfCl` and
+  `theFieldStepDoesNotRefuseADatasetWithoutCsd`.
+
+## 2026-12-09 - `mmf.confidence: cl_csd`, the overlap of the zones of CL and of the CSD peaks
+
+- A new value of `tractography.mmf.confidence`, added off by default (it is the default
+  since later that day, see the entry above). A point is untrusted only where the tensor CL is below `mmf.hold_min` AND the
+  CSD has two or more peaks that count (`mmf.peak_ratio`): the zone is the overlap of
+  the zone of `cl` and the zone of `csd_peaks`, each read exactly as when it is the
+  only confidence (interpolated and eroded on its own; the tracker takes the larger of
+  the two confidences at every point). So a seed is tracked when `cl` or `csd_peaks`
+  would track it, and a tract coasts only where it would coast with both. Where the CSD
+  has no peak CL decides; where there is no tensor there is no data, so the point is in
+  the zone, as since 2026-11-24. The CSD peaks are provisioned as for `csd_peaks`. Try
+  it on FiberCup with `fibercup_mmf4s --set mmf.confidence=cl_csd`.
+- On FiberCup (hold_min 0.2, peak_ratio 0.5) the overlap is 51% of the tissue voxels,
+  against 76% for CL and 52% for the CSD peaks: CL below 0.2 nearly contains the CSD
+  zone, so the overlap is almost the CSD zone. It covers 67% of the exact crossing map
+  (CL 87%, CSD 70%).
+
 ## 2026-12-05 - `config/fibercup_mmf4s.yml`: MMF-4s with the zone of the tensor CL
 
 - By the definitions of 2026-12-04 MMF-4s reads the tensor alone and only MMF-4c reads

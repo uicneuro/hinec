@@ -214,18 +214,20 @@ classdef TestConfigSchema < matlab.unittest.TestCase
         end
 
         function theFiberCupConfigOfMmf4cIsMmf4sWithTheCsdPeaks(tc)
-            % config/fibercup_mmf4s.yml is MMF-4s as defined on 2026-12-04, with the
-            % zone of the tensor CL since 2026-12-05 (confidence cl), and follows
-            % nothing. config/fibercup_mmf4c.yml (2026-12-04) is MMF-4c on the FiberCup
-            % phantom: fibercup_mmf4s with the zone of the CSD peaks and mmf.follow
+            % config/fibercup_mmf4s.yml is MMF-4s with the combined zone since
+            % 2026-12-09 (confidence cl_csd, peak_ratio 0.5; the zone of the tensor CL
+            % from 2026-12-05 until then), and follows nothing.
+            % config/fibercup_mmf4c.yml (2026-12-04) is MMF-4c on the FiberCup
+            % phantom: fibercup_mmf4s with the zone of the CSD peaks alone and mmf.follow
             % csd_peaks, and nothing else, with the tolerance of 0.6 rad kept on
-            % 2026-12-04. Only MMF-4c reads the CSD.
+            % 2026-12-04. Only MMF-4c follows a CSD peak.
             w = warning('off','all'); cw = onCleanup(@() warning(w));
             cs = load_config_yaml(fullfile(tc.Root, 'config', 'fibercup_mmf4s.yml'));
             cc = load_config_yaml(fullfile(tc.Root, 'config', 'fibercup_mmf4c.yml'));
             os = nim_config_to_options(cs);
             oc = nim_config_to_options(cc);
-            tc.verifyEqual(os.mmf_confidence, 'cl');
+            tc.verifyEqual(os.mmf_confidence, 'cl_csd');
+            tc.verifyEqual(os.mmf_peak_ratio, 0.5);
             tc.verifyEqual(os.mmf_follow, 'none');
             tc.verifyEqual(os.mmf_hold, 'march');
             tc.verifyEqual(os.mmf_hold_k, 18);
@@ -239,24 +241,28 @@ classdef TestConfigSchema < matlab.unittest.TestCase
         end
 
         function theDefaultsOfMmfAreMmf4s(tc)
-            % MMF-4s as defined on 2026-12-04 reads the tensor alone: the zone is where the
-            % tensor CL is below 0.2 (confidence cl, hold_min 0.2), the buffer holds 18
-            % trusted nodes, a tract coming out of the zone is re-anchored only where the
-            % tensor axis lies within 0.6 rad of its heading, and it follows nothing in the
-            % zone. These are the schema defaults, so that algorithm: mmf alone and
-            % config/mmf_dti_march.yml run MMF-4s. Only MMF-4c reads the CSD peaks.
+            % MMF-4s: the zone is where the tensor CL is below 0.2 and the CSD has two or
+            % more peaks (the combined zone, confidence cl_csd with hold_min 0.2 and
+            % peak_ratio 0.5, since 2026-12-09; the tensor CL alone, confidence cl, from
+            % 2026-12-04 until then), the buffer holds 18 trusted nodes, a tract coming out
+            % of the zone is re-anchored only where the tensor axis lies within 0.6 rad of
+            % its heading, and it follows nothing in the zone. These are the schema
+            % defaults, so that algorithm: mmf alone and config/mmf_dti_march.yml run
+            % MMF-4s. Only MMF-4c follows the CSD peaks.
             w = warning('off','all'); cw = onCleanup(@() warning(w));
             S = nim_config_schema();
             def = @(k) S(strcmp({S.path}, ['tractography.mmf.' k])).default;
             tc.verifyEqual(def('hold'), 'march');
-            tc.verifyEqual(def('confidence'), 'cl');
+            tc.verifyEqual(def('confidence'), 'cl_csd');
+            tc.verifyEqual(def('peak_ratio'), 0.5);
             tc.verifyEqual(def('hold_min'), 0.2);
             tc.verifyEqual(def('hold_k'), 18);
             tc.verifyEqual(def('agree_tol'), 0.6);
             tc.verifyEqual(def('follow'), 'none');
             o = nim_config_to_options(load_config_yaml(fullfile(tc.Root, 'config', 'mmf_dti_march.yml')));
             tc.verifyEqual(o.mmf_hold, 'march');
-            tc.verifyEqual(o.mmf_confidence, 'cl');
+            tc.verifyEqual(o.mmf_confidence, 'cl_csd');
+            tc.verifyEqual(o.mmf_peak_ratio, 0.5);
             tc.verifyEqual(o.mmf_hold_min, 0.2);
             tc.verifyEqual(o.mmf_hold_k, 18);
             tc.verifyEqual(o.mmf_agree_tol, 0.6);

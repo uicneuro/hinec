@@ -8,11 +8,16 @@
 # connection, exact on circles, logarithmic spirals and rays, and turning the curvature
 # by the torsion on a helix. See docs/MMF_TRACTOGRAPHY.md.
 #
-# Since 2026-12-04 the schema defaults make this MMF-4s as defined that day, which reads
-# the tensor alone: the zone is where the tensor CL is below 0.2 (mmf.confidence cl,
-# mmf.hold_min 0.2), the buffer holds 18 trusted nodes (mmf.hold_k), and a tract coming
-# out of the zone is re-anchored only where the tensor axis lies within 0.6 rad of its
-# heading (mmf.agree_tol). MMF-4c, which reads the CSD peaks, is config/mmf_dti_mmf4c.yml.
+# The schema defaults make this MMF-4s: the buffer holds 18 trusted nodes (mmf.hold_k)
+# and a tract coming out of the zone is re-anchored only where the tensor axis lies
+# within 0.6 rad of its heading (mmf.agree_tol), both since 2026-12-04, and since
+# 2026-12-09 the zone is the combined zone (mmf.confidence cl_csd): a point is untrusted
+# only where the tensor CL is below 0.2 (mmf.hold_min) AND the CSD has two or more peaks
+# that count (mmf.peak_ratio 0.5). Step 2 fits the CSD peaks from tractography.csd.* and
+# caches them beside the nim; a dataset without CSD is tracked with the zone of CL alone
+# (the tracker says so). From 2026-12-04 to 2026-12-09 the zone was that of CL alone
+# (--set mmf.confidence=cl). In the zone MMF-4s coasts on its buffer and never follows a
+# peak; MMF-4c, which does, is config/mmf_dti_mmf4c.yml.
 #
 # ./bin/run_tractography.sh mmf_dti_march --score
 #
