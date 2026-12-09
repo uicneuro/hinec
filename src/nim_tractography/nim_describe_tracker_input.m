@@ -305,7 +305,7 @@ function [groups, d] = options_dictionary()
     d.mmf_peak_ratio     = {'tractography.mmf.peak_ratio', 'mmf only, with csd_peaks: a peak counts when its weight is at least this fraction of the largest (0 = every peak)'};
     d.mmf_seed_follow    = {'tractography.mmf.seed_follow', 'mmf only: with hold or march, true = every seed is tracked and a seed in the zone reads the data like MMF-4a until its first trusted node (default false)'};
     d.mmf_seed_peak      = {'tractography.mmf.seed_peak', 'mmf only: with seed_follow and follow csd_peaks, a seed in the zone starts on its largest CSD peak and follows the peaks until trusted (default true)'};
-    d.mmf_seed_borrow    = {'tractography.mmf.seed_borrow', 'mmf only: scheme 3 (trial): two passes, a seed in the zone borrows heading and curvature from the nearest node of a tract from trusted seeds (default false)'};
+    d.mmf_seed_borrow    = {'tractography.mmf.seed_borrow', 'mmf only: scheme 3: every seed is tracked in two passes, a seed in the zone borrows heading and curvature from the nearest node of a tract from trusted seeds (default true since 2026-12-09)'};
     d.mmf_seed_grace     = {'tractography.mmf.seed_grace', 'mmf only: with hold or march, voxels of arc from the seed over which the data are read whatever the confidence (default 0 = none)'};
     d.trace     = {'tractography.debug.trace', 'record a per-step trace (position, direction, FA, turn, stop reason) into meta.trace'};
     d.trace_max = {'tractography.debug.trace_max', 'how many seeds to trace, sampled evenly (0 = all)'};

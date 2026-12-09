@@ -407,11 +407,11 @@ if ~(isnumeric(seed_grace) && isscalar(seed_grace) && isreal(seed_grace) && seed
     error('mmf:hold', 'nim_tractography_mmf: tractography.mmf.seed_grace must be a finite number >= 0 (voxels).');
 end
 seed_follow  = logical(o('mmf_seed_follow', false));    % the schema default (tractography.mmf.seed_follow, 2026-12-08)
-seed_borrow  = logical(o('mmf_seed_borrow', false)) && use_hold;   % scheme 3 (tractography.mmf.seed_borrow, 2026-12-08, a trial)
+seed_borrow  = logical(o('mmf_seed_borrow', true)) && use_hold;    % scheme 3 (tractography.mmf.seed_borrow, 2026-12-08; the schema default since 2026-12-09)
 if seed_borrow, seed_follow = true; end                 % the seeds without a tract nearby follow the data as with seed_follow
 if use_hold && seed_follow
     if seed_grace > 0
-        error('mmf:hold', 'nim_tractography_mmf: tractography.mmf.seed_follow and seed_grace > 0 do not go together.');
+        error('mmf:hold', 'nim_tractography_mmf: tractography.mmf.seed_grace > 0 does not go with mmf.seed_follow or mmf.seed_borrow (the default): set mmf.seed_borrow false.');
     end
     seed_trusted = false;                               % every seed is tracked: those in the zone follow the data until their first trusted node
 end

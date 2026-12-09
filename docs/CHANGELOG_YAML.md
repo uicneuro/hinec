@@ -1,5 +1,29 @@
 # YAML Configuration Changelog
 
+## 2026-12-09 - MMF-4s and MMF-4c track every seed: `mmf.seed_borrow` (scheme 3) is the default
+
+- New keys of `tractography.mmf` (2026-12-08), read with `hold: hold` or `march`:
+  - `seed_follow` (default `false`): every seed is tracked whatever `seed_trusted`; a
+    tract seeded in the zone reads the data like MMF-4a until its first node with
+    confidence at least `hold_min`, and the scheme applies from there (the nodes read
+    before it do not enter the buffer).
+  - `seed_peak` (default `true`; scheme 1): with `seed_follow` and `follow: csd_peaks`
+    (MMF-4c) such a seed starts on the largest CSD peak of its voxel and follows the peak
+    nearest its heading until trusted data, reading the data where no peak lies within
+    `follow_tol`.
+  - `seed_borrow` (**default `true` since 2026-12-09**; scheme 3): two passes. The seeds
+    in trusted data first; then a seed in the zone takes the heading and the curvature
+    of the nearest node of those tracts in its voxel (up to 8 nodes kept per voxel),
+    starts with a buffer of that one connection and is tracked as a node of the zone. A
+    seed in the zone without such a node follows the data as with `seed_follow`.
+- What changes: `algorithm: mmf` with `hold` or `march` now tracks every seed with a
+  direction, where it tracked only the seeds in trusted data (`seed_trusted: true`).
+  `seed_borrow: false` gives the tracker of 2026-12-05. `seed_grace` > 0 needs
+  `seed_borrow: false`. `hold: none` (MMF-4a) is unchanged.
+- FiberCup, all 99 396 seeds (2026-12-08): MMF-4c VC 16.0%, IC 3.5%, NC 80.5%, overall
+  1.16 (scheme 1: 15.7 / 3.9 / 80.4 / 1.17; valid seeds only: 22.8 / 2.8 / 74.3 / 1.07);
+  MMF-4s 8.9 / 0.8 / 90.3 / 1.28 (valid seeds only: 11.5 / 0.3 / 88.2 / 1.25).
+
 ## 2026-12-05 - `config/fibercup_mmf4s.yml`: MMF-4s with the zone of the tensor CL
 
 - By the definitions of 2026-12-04 MMF-4s reads the tensor alone and only MMF-4c reads
