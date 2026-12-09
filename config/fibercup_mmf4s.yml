@@ -1,16 +1,17 @@
-# fibercup_mmf4s — MMF-4s on the FiberCup phantom, as defined on 2026-12-04.
+# fibercup_mmf4s — MMF-4s on the FiberCup phantom, with the combined confidence zone.
 #
-# The scored config of FiberCup: the run that is compared with RK4, with MMF-4a, with
-# MMF-4c (config/fibercup_mmf4c.yml) and with Table I of Aydogan and Shi 2021 (IEEE TMI
-# 40(2)). It tracks on the nim that config/fibercup.yml builds and needs no --set:
+# The scored config of FiberCup: the run that is compared with RK4, with MMF-4a and with
+# Table I of Aydogan and Shi 2021 (IEEE TMI 40(2)). It tracks on the nim that
+# config/fibercup.yml builds and needs no --set:
 #
 #   ./bin/run_tractography.sh fibercup_mmf4s --source data/fibercup/hinec_pipeline/fibercup.mat
 #   python3 scripts/fibercup_score.py <run dir>
 #
 # It is the tractography block of config/fibercup.yml with the protocol of the
-# comparison and MMF-4s as defined on 2026-12-04, with the buffer and the re-anchor
-# rule that the tests of 2026-11-27 to 2026-12-03 selected (docs/MMF_TRACTOGRAPHY.md,
-# "The FiberCup setting" and "MMF-4s with the CL zone on FiberCup"):
+# comparison and MMF-4s with its defaults: the buffer and the re-anchor rule that the
+# tests of 2026-11-27 to 2026-12-03 selected, and the confidence zone decided on
+# 2026-12-09 (docs/MMF_TRACTOGRAPHY.md, "The FiberCup setting", "MMF-4s with the CL
+# zone on FiberCup" and "The combined zone of MMF-4s"):
 #
 #   seeding.density 49         100 499 seeds (2 051 tissue voxels x 49), against the
 #                              100 000 streamlines of the paper
@@ -18,29 +19,34 @@
 #   termination.min_arc 0      2026-11-10: a floor well below the phantom's FA (median
 #                              about 0.15) and no removal of short tracts, as in the paper
 #   termination.angle_max 0    no angle criterion (MMF-4s)
-#   mmf.confidence cl          the zone of the tensor CL: MMF-4s reads the tensor alone
-#                              (since 2026-12-05; until then this config had the zone of
-#                              the CSD peaks, see below)
+#   mmf.confidence cl_csd      the combined zone, the default of MMF-4s since 2026-12-09:
+#                              a point is untrusted only where the tensor CL is below
+#                              hold_min AND the CSD has two or more peaks that count
 #   mmf.hold_min 0.2           the one confidence floor kept since 2026-12-03 (0.1 was run
 #                              beside it until then)
 #   mmf.hold_k 18              a buffer of 18 trusted nodes, 3 voxels of path at this step
 #   mmf.agree_tol 0.6          after a coast, re-anchor only where the tensor axis is
 #                              within 0.6 rad (34 degrees) of the heading
-#   mmf.peak_ratio 0.5,        read only with the zone of the CSD peaks and by MMF-4c
-#   tractography.csd.*         (config/fibercup_mmf4c.yml): a peak counts when its weight
+#   mmf.peak_ratio 0.5,        the CSD peaks of the zone (and of MMF-4c,
+#   tractography.csd.*         config/fibercup_mmf4c.yml): a peak counts when its weight
 #                              is at least half of the largest of its voxel
 #
-# The FiberCup setting of 2026-12-03, on which the FiberCup scores of 2026-12-03 and
-# 2026-12-04 were measured, is this config with the zone of the CSD peaks:
+# The two zones it replaces are this config with one override each:
 #
-#   ./bin/run_tractography.sh fibercup_mmf4s --source <nim> --set mmf.confidence=csd_peaks
+#   --set mmf.confidence=cl          the zone of the tensor CL alone (2026-12-05 to
+#                                    2026-12-09, the definitions of 2026-12-04)
+#   --set mmf.confidence=csd_peaks   the zone of the CSD peaks alone (the FiberCup setting
+#                                    of 2026-12-03, on which the scores of 2026-12-03 and
+#                                    2026-12-04 were measured)
 #
-# The tensor CL does not single out the crossings of this phantom: it is below 0.2 in
-# 76% of its tissue, the tracker warns that at this floor the zone is the tissue rather
-# than its crossings, and MMF-4s tracks 12 066 of the 100 499 seeds and leaves 88% of its
-# tracts without a connection (2026-12-05; with the CSD-peak zone 39 383 seeds and 82%).
-# These are settings of this phantom; the buffer of 18 nodes and the rule at 0.6 rad are
-# the schema defaults of MMF-4s since 2026-12-04, and only hold_min 0.2 is run.
+# On this phantom the tensor CL does not single out the crossings: it is below 0.2 in 76%
+# of the tissue, the CSD has two or more peaks in 52%, and both hold in 51%. With the CL
+# zone MMF-4s tracks 12 066 of the 100 499 seeds and leaves 88% of its tracts without a
+# connection; with the combined zone 39 748 seeds and 81% (2026-12-09), and with the
+# CSD-peak zone 39 383 seeds and 82%. The tracker still warns that the zone is above 40%
+# of the tissue. These are settings of this phantom; the buffer of 18 nodes, the rule at
+# 0.6 rad, the combined zone and peak_ratio 0.5 are the schema defaults of MMF-4s, and
+# only hold_min 0.2 is run.
 #
 # The two baselines of the comparison, as they were run on the same nim:
 #   RK4     ./bin/run_tractography.sh fibercup --source <nim> --set termination.fa_min=0.03 \
@@ -84,6 +90,6 @@ tractography:
     hold: march
     hold_min: 0.2
     hold_k: 18
-    confidence: cl          # MMF-4s reads the tensor alone (definitions of 2026-12-04)
-    peak_ratio: 0.5         # for the CSD-peak zone (--set mmf.confidence=csd_peaks) and MMF-4c
+    confidence: cl_csd      # the combined zone: CL below hold_min AND 2+ CSD peaks (default of MMF-4s, 2026-12-09)
+    peak_ratio: 0.5         # a CSD peak counts when it is at least half the largest of its voxel
     agree_tol: 0.6

@@ -184,20 +184,28 @@ config that only selects `algorithm: mmf` runs MMF-4s, with whatever `angle_max`
 (`mmf.hold` also accepts `none`, no coasting, and `hold`, the connection held constant
 along the coast. They are not presented here.)
 
-**The definitions of 2026-12-04.** MMF-4s reads the tensor alone: its zone is where the
-tensor CL is below `hold_min` 0.2 (`confidence: cl`), its buffer holds 18 trusted nodes
-(`hold_k` 18), and a tract coming out of the zone is re-anchored only where the tensor
-axis lies within 0.6 rad of its heading (`agree_tol` 0.6, [below](#agree)). These are
-the schema defaults since that day (`hold_k` was 3 and `agree_tol` `Inf` until then),
-so `algorithm: mmf` alone and `config/mmf_dti_march.yml` run MMF-4s. Only **MMF-4c**
-reads the CSD peaks, for its zone (`confidence: csd_peaks`) and for its direction in
+**The definitions of 2026-12-04, with the zone of 2026-12-09.** The zone of MMF-4s is
+the combined zone (`confidence: cl_csd`, [below](#cl-csd)): a point is untrusted only
+where the tensor CL is below `hold_min` 0.2 and the CSD has two or more peaks
+(`peak_ratio` 0.5). Its buffer holds 18 trusted nodes (`hold_k` 18), and a tract coming
+out of the zone is re-anchored only where the tensor axis lies within 0.6 rad of its
+heading (`agree_tol` 0.6, [below](#agree)). These are the schema defaults (`hold_k` 18
+and `agree_tol` 0.6 since 2026-12-04, 3 and `Inf` until then; `confidence` `cl_csd` and
+`peak_ratio` 0.5 since 2026-12-09, `cl` and 0 until then), so `algorithm: mmf` alone
+and `config/mmf_dti_march.yml` run MMF-4s. MMF-4s reads the CSD peaks for its zone and
+for nothing else: every direction and every connection of its tracts comes from the
+tensor, and on a dataset without the CSD its zone is that of the tensor CL alone. From
+2026-12-04 to 2026-12-09 its zone was that of the tensor CL on every dataset
+(`confidence: cl`); the scores of those days below were measured with it. **MMF-4c**
+takes its zone from the CSD peaks alone (`confidence: csd_peaks`) and follows them in
 the crossings (`follow: csd_peaks`, [below](#follow)): `config/mmf_dti_mmf4c.yml` on
 brain data, `config/fibercup_mmf4c.yml` on the FiberCup phantom, where MMF-4s is
-`config/fibercup_mmf4s.yml` (with the CL zone since 2026-12-05). `advanceFrame` keeps
-its own defaults (`'HoldK'` 3, `'AgreeTol'` `Inf`), and the fixtures of the tests of the
-tracker pin those two values.
+`config/fibercup_mmf4s.yml`. `advanceFrame` keeps its own defaults (`'HoldK'` 3,
+`'AgreeTol'` `Inf`), and the fixtures of the tests of the tracker pin those two values
+and the confidence `cl`.
 
-The confidence is the linear shape `CL = (l1 - l2)/l1` of the voxel
+The tensor confidence (`mmf.confidence: cl`, and the tensor's half of `cl_csd`) is the
+linear shape `CL = (l1 - l2)/l1` of the voxel
 tensors (`nim.eval`), interpolated linearly and eroded by `hold_guard` voxels (the
 minimum over the point and 14 points at that distance); a point is in the zone
 where it is below `hold_min`. For a single bundle of eigenvalues 1.7, 0.3, 0.3
@@ -212,17 +220,49 @@ no data: CL is interpolated over the voxels of tissue alone and the erosion read
 nothing else, so neither the edge of the mask nor the FA floor is a zone.
 
 **The confidence from the number of CSD peaks** (`mmf.confidence: csd_peaks`,
-2026-11-27; `cl` stays the default). On FiberCup (3 mm, b 1500, median FA about
+2026-11-27; the zone of MMF-4c, and the CSD's half of `cl_csd`). On FiberCup (3 mm, b 1500, median FA about
 0.15) CL does not single out the X crossing: its median is 0.18 inside the X and
 0.15 in the rest of the phantom, so no `hold_min` makes the zone the crossing. With
 `csd_peaks` the confidence is 1 in a voxel with one CSD peak, 0 in a voxel with two
 or more and NaN in a voxel with none, interpolated and eroded as CL is; a peak counts
-only when its weight is at least `mmf.peak_ratio` times the largest of the voxel (0,
-the default, counts every peak CSD kept, `tractography.csd.peak_thresh` and
+only when its weight is at least `mmf.peak_ratio` times the largest of the voxel (0.5
+by default since 2026-12-09, the ratio of every test of this zone since 2026-12-02; 0,
+the default until then, counts every peak CSD kept, `tractography.csd.peak_thresh` and
 `max_peaks`). `nim_field` provisions the peaks (the same cached sidecar as
 `field: csd`) while the tracked field stays dti. The confidence takes the values 0
 and 1 at the voxels, so any `hold_min` in (0, 1] gives the same zone at the voxels
 (the interpolation between them still depends on it).
+
+<a id="cl-csd"></a>
+**The combined zone** (`mmf.confidence: cl_csd`, 2026-12-09; the default, and the zone
+of MMF-4s). A point is in the zone only where it is in the zone of `cl` and in the zone
+of `csd_peaks`: the tensor CL is below `hold_min` there and the CSD has two or more
+peaks that count. Each of the two confidences is read exactly as when it is the only
+one, interpolated and eroded on its own, and the confidence of the point is the larger
+of the two. So the zone of the voxels is the intersection of the two voxel zones, and a
+seed is tracked when `cl` or `csd_peaks` would track it. CL alone marks single bundles
+of low anisotropy as well as crossings, and the CSD peaks alone mark some voxels whose
+tensor is still linear; the overlap keeps the voxels on which the two agree.
+`nim_field` provisions the peaks as for `csd_peaks` (fitted with `tractography.csd.*`
+and cached beside the dataset), and the tracked field stays dti: the CSD says where the
+tensor is not trusted, and the tract never follows a peak (that is `mmf.follow`, MMF-4c).
+
+**Without the CSD the zone is that of CL** (2026-12-09). In a tissue voxel without a
+CSD peak CL decides. For a dataset without CSD peaks at all, `nim_field` says why none
+could be provisioned (no diffusion signal to fit, for instance) and goes on, and the
+tracker takes `confidence: cl`, warns (`mmf:noCsd`) and records it:
+`meta.mmf.confidence` is then `cl` and `meta.mmf.confidence_asked` `cl_csd`. A run
+through the tracker alone on a dataset that carries no `nim.npeaks` and `nim.peak_w`
+does the same. A peaks file that is named (`tractography.csd.peaks_file`) and missing
+or invalid is still an error, and so is `confidence: csd_peaks` without peaks.
+
+The zone of the voxels also enters the field that the trusted nodes read: the axis of
+the voxels of the zone is replaced by that of the trusted voxels around them before the
+kernel interpolates it, and the spline kernel is global. Two runs that differ only in
+their zone therefore differ slightly in every tract from its first step (on FiberCup a
+median of 3e-4 rad in the first step between the CSD-peak zone and the combined zone),
+not only in the tracts that meet the zone. The scores of the combined zone on FiberCup
+are in ["The combined zone of MMF-4s"](#fibercup-clcsd) below.
 
 **A given confidence map** (`mmf.confidence: map`, 2026-11-27): the confidence is read
 from `mmf.confidence_file`, a NIfTI or MAT volume on the dataset grid, and used as CL
@@ -630,9 +670,11 @@ peaks (`mmf.confidence: csd_peaks`, `mmf.peak_ratio` 0.5), the floor `mmf.hold_m
 run tracks in the plane of the phantom (`planar: xy`), stops at the mask and at the FA
 floor (`termination.fa_min` 0.03), removes no short tract and seeds 49 points per
 voxel (100 499 seeds). These are settings of this phantom. Since 2026-12-04 the buffer
-of 18 nodes and the rule at 0.6 rad are the schema defaults of MMF-4s, whose zone is
-that of the tensor CL, and since 2026-12-05 `config/fibercup_mmf4s.yml` has the CL zone
-too (["MMF-4s with the CL zone on FiberCup"](#fibercup-cl) below). The setting of this
+of 18 nodes and the rule at 0.6 rad are the schema defaults of MMF-4s. Its zone has
+changed twice since: from 2026-12-05 `config/fibercup_mmf4s.yml` had the zone of the
+tensor CL (["MMF-4s with the CL zone on FiberCup"](#fibercup-cl) below), and since
+2026-12-09 it has the combined zone, the schema default
+(["The combined zone of MMF-4s"](#fibercup-clcsd) below). The setting of this
 section, on which the scores of this section and of the next were measured, is
 `fibercup_mmf4s` with `--set mmf.confidence=csd_peaks`. `hold_min` 0.2 is the one floor
 kept since 2026-12-03; 0.1 was run beside it until then.
@@ -731,10 +773,11 @@ with different inputs.
 <a id="fibercup-cl"></a>
 ### MMF-4s with the CL zone on FiberCup (2026-12-05)
 
-With the definitions of 2026-12-04 MMF-4s reads the tensor alone, so on 2026-12-05 it
+With the definitions of 2026-12-04 MMF-4s read the tensor alone, so on 2026-12-05 it
 was run on the phantom with the zone of the tensor CL (`fibercup_mmf4s` with `--set
-mmf.confidence=cl` at 0ad54d6; `config/fibercup_mmf4s.yml` gives the same options since
-then) and compared with the runs of 2026-12-04. CL is below 0.2 in 76.5% of the tissue
+mmf.confidence=cl` at 0ad54d6; `config/fibercup_mmf4s.yml` gave the same options from
+then until 2026-12-09, when the combined zone of the [next section](#fibercup-clcsd)
+replaced the CL zone) and compared with the runs of 2026-12-04. CL is below 0.2 in 76.5% of the tissue
 voxels of this phantom (the CSD peaks: 52%), and the tracker warns that at this floor
 the zone is the tissue rather than its crossings. MMF-4s tracks the 12 066 seeds that
 CL trusts (87 330 lie in its zone), and 11 701 of them are trusted by the CSD peaks
@@ -763,13 +806,83 @@ These seeds lie where CL is high, away from the crossings, so every run scores b
 on them than over all its seeds. A lower `hold_min` for CL on this phantom has not been
 tried.
 
+<a id="fibercup-clcsd"></a>
+### The combined zone of MMF-4s (2026-12-09)
+
+Since 2026-12-09 the zone of MMF-4s is the overlap of the two zones above
+(`mmf.confidence: cl_csd`, [the definition](#cl-csd)): a voxel is untrusted only where
+the tensor CL is below 0.2 and the CSD has two or more peaks (`peak_ratio` 0.5). Of the
+2 047 tissue voxels of the phantom, CL is below 0.2 in 1 565 (76.5%), the CSD has two or
+more peaks in 1 065 (52.0%), and both hold in 1 037 (50.7%): the CL zone nearly contains
+the CSD-peak zone, so the combined zone is the CSD-peak zone without 28 voxels whose CL
+is 0.2 or more. Every tissue voxel has at least one CSD peak, so the rule for a voxel
+without a peak does not come into play here. MMF-4s was run with it on the same day
+(`fibercup_mmf4s --set mmf.confidence=cl_csd` at 8879139; `config/fibercup_mmf4s.yml`
+gives the same options since then). It tracks 39 748 seeds, exactly those that the CL
+zone or the CSD-peak zone trusts (12 066 and 39 383, with 11 701 in both). Scored as
+above, with the two baselines on its seeds and the two earlier zones as run:
+
+| run | tracts | VB | IB | NC % | IC % | VC % | overall | VC/(VC+IC) % | valid tracts |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| MMF-4s, combined zone (`fibercup_mmf4s`) | 39 748 | 7 | 21 | 80.8 | 3.2 | 16.0 | 1.17 | 83.5 | 6 362 |
+| RK4, on the seeds of the combined zone | 39 748 | 6 | 16 | 62.3 | 19.9 | 17.7 | 1.05 | 47.1 | 7 054 |
+| MMF-4a, on the seeds of the combined zone | 39 747 | 6 | 25 | 65.2 | 17.7 | 17.1 | 1.07 | 49.2 | 6 804 |
+| MMF-4s, CSD-peak zone, as run | 39 383 | 7 | 19 | 81.6 | 2.6 | 15.8 | 1.17 | 86.0 | 6 221 |
+| MMF-4s, CL zone, as run | 12 066 | 6 | 6 | 88.2 | 0.3 | 11.5 | 1.25 | 97.4 | 1 385 |
+
+The three zones of MMF-4s and the two baselines on the 11 701 seeds that the CL zone and
+the CSD-peak zone both trust:
+
+| run | VB | IB | NC % | IC % | VC % | overall | VC/(VC+IC) % | valid tracts |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|
+| RK4, cut at the mask | 6 | 15 | 53.9 | 16.3 | 29.8 | 0.90 | 64.7 | 3 485 |
+| MMF-4a | 6 | 19 | 61.3 | 12.6 | 26.1 | 0.97 | 67.5 | 3 054 |
+| MMF-4s, CL zone | 6 | 6 | 87.9 | 0.3 | 11.8 | 1.25 | 97.4 | 1 378 |
+| MMF-4s, CSD-peak zone | 7 | 11 | 72.3 | 2.8 | 24.9 | 1.04 | 90.0 | 2 916 |
+| MMF-4s, combined zone | 7 | 11 | 70.5 | 3.2 | 26.3 | 1.02 | 89.0 | 3 074 |
+
+On this phantom the combined zone scores like the CSD-peak zone and far better than the
+CL zone. Seed by seed, with standard errors over groups of neighbouring seeds as above:
+against the CSD-peak zone, on its 39 383 seeds, the valid tracts go from 6 221 to 6 340
+(1 429 gained, 1 310 lost, a net of 119, 0.6 standard errors), the invalid connections
+rise by 223 (2.3) and the tracts without a connection fall by 342 (1.6). The change is
+not even over the bundles: bundles 2 and 5 gain 149 and 309 valid tracts, bundles 4 and
+7 lose 145 and 120. Against the CL zone, on its 12 066 seeds, the combined zone makes
+1 711 more valid tracts (3.7 standard errors) and 370 more invalid connections (2.8).
+Against the baselines on its own seeds it makes 692 fewer valid tracts than RK4 (1.7)
+and 442 fewer than MMF-4a (1.6), and 6 662 and 5 776 fewer invalid connections (5.9 and
+6.1); it is the only one of the three with all 7 bundles, and its overall score stays
+behind because four of five of its tracts end without a connection.
+
+At the lower X, 40.7% of the half-tracks that come in on bundle 2 pass straight (30.2%
+with the CSD-peak zone, none with RK4 and MMF-4a) and 5.5% turn into bundles 5 to 7;
+bundle 2 has 439 valid tracts against 290. Of the steps of the run 45.0% are coasted
+(1.9% coasted on in trusted data under the rule) and 2.3% re-anchored; the half-tracks
+end at the mask (88.4%), at the FA floor (9.2%) or at the focus of a marched fan (2.4%).
+The zone is still 51% of the tissue, above the 40% at which the tracker warns
+(`mmf:holdZone`): the combined zone removes the single-bundle stretches that CL alone
+marks, not the share of the tissue that the CSD calls a crossing.
+
+Tract by tract the runs of the three zones are not copies of each other outside their
+zones: the zone of the voxels enters the field that every node reads
+([above](#cl-csd)), so of the 39 383 seeds that the CSD-peak zone and the combined
+zone both track, 38 535 give two tracts that differ by more than 1e-6 voxel at some
+point or in their length, most of them by very little (the first steps differ by a
+median of 3e-4 rad). The comparison above is therefore by the class of each tract, not
+by its points.
+
+Not run with the combined zone: ISMRM 2015 (its rows [below](#ismrm-1204) are MMF-4s
+with the CL zone) and any dataset without the CSD.
+
 <a id="ismrm-1204"></a>
 ### MMF-4c and MMF-4s on ISMRM 2015 (2026-12-04)
 
 The four schemes on the ISMRM 2015 phantom with the definitions of 2026-12-04: RK4
-(`algorithm: hinec`), MMF-4a (`mmf.hold: none`), MMF-4s (`config/mmf_dti_march.yml`:
-the zone of the tensor CL, 18 nodes, the rule at 0.6 rad) and MMF-4c
-(`config/mmf_dti_mmf4c.yml`). The settings and the scorer are those of
+(`algorithm: hinec`), MMF-4a (`mmf.hold: none`), MMF-4s (`config/mmf_dti_march.yml` as
+it was then: the zone of the tensor CL, 18 nodes, the rule at 0.6 rad) and MMF-4c
+(`config/mmf_dti_mmf4c.yml`). Since 2026-12-09 that preset runs MMF-4s with the combined
+zone, which has not been scored on this phantom; the MMF-4s of this section is the
+preset with `--set mmf.confidence=cl`. The settings and the scorer are those of
 ["MMF-4s on data"](#on-data) above (`termination.fa_min` 0.08, `min_arc` 15, `max_arc`
 400, one seed in each of the 74 856 voxels of the mask with FA at least 0.1), with the
 stops at the mask and at the FA floor and `hold_min` 0.2. MMF-4s and MMF-4c ran at
@@ -824,13 +937,15 @@ thus change the F1 of MMF-4s by 0.001.
   connection handles, termination, metadata)
 - `src/nim_tractography/advanceFrame.m` — the scheme
 - `config/mmf_dti_march.yml` — tracker config: `algorithm: mmf`, CF4, spline kernel,
-  MMF-4s (the schema defaults: the zone of the tensor CL, 18 nodes, the rule at 0.6 rad)
+  MMF-4s (the schema defaults: the combined zone of the tensor CL and the CSD peaks, 18
+  nodes, the rule at 0.6 rad; the zone of CL alone on a dataset without the CSD)
 - `config/mmf_dti_mmf4c.yml` — the same with the zone and the direction in it from the
   CSD peaks: MMF-4c on brain data
-- `config/fibercup_mmf4s.yml` — the scored config of the FiberCup phantom: MMF-4s as
-  defined on 2026-12-04 (the zone of the tensor CL since 2026-12-05), `hold_min` 0.2, a
-  buffer of 18 nodes and the re-anchor rule at 0.6 rad; with `--set
-  mmf.confidence=csd_peaks` the FiberCup setting of 2026-12-03
+- `config/fibercup_mmf4s.yml` — the scored config of the FiberCup phantom: MMF-4s with
+  the combined zone (since 2026-12-09), `hold_min` 0.2, a buffer of 18 nodes and the
+  re-anchor rule at 0.6 rad; with `--set mmf.confidence=cl` the zone of the tensor CL
+  (2026-12-05 to 2026-12-09), with `--set mmf.confidence=csd_peaks` the FiberCup setting
+  of 2026-12-03
 - `config/fibercup_mmf4c.yml` — the same with the zone and the direction in it from the
   CSD peaks (`mmf.confidence` and `mmf.follow: csd_peaks`): MMF-4c
 - `tests/unit/TestMmfTracker.m`

@@ -785,11 +785,11 @@ classdef TestMmfTracker < matlab.unittest.TestCase
             nim.peak_w = zeros([size(nim.FA) 3]); w1 = ones(size(nim.FA)); w2 = zeros(size(nim.FA)); w2(crossing) = 0.3;
             nim.peak_w(:, :, :, 1) = w1; nim.peak_w(:, :, :, 2) = w2;
             o = tc.holdOpts('march');
-            tc.verifyEqual(o.mmf_confidence, 'cl', 'the schema default (cl) reaches the options');
-            tc.verifyEqual(o.mmf_peak_ratio, 0, 'the schema default (0) reaches the options');
+            tc.verifyEqual(o.mmf_confidence, 'cl', 'the confidence the fixture pins (the schema default until 2026-12-09) reaches the options');
+            tc.verifyEqual(o.mmf_peak_ratio, 0, 'the peak ratio the fixture pins (the schema default until 2026-12-09) reaches the options');
             o.seed_mask = false(size(nim.FA)); o.seed_mask(10, 30, 3) = true; o.seed_density = 8;
             o.max_arc = 100; o.max_steps = 500; o.angle_thresh = 225;
-            evalc('[Tc, mc] = nim_tractography_mmf(nim, o);');               % CL, the default
+            evalc('[Tc, mc] = nim_tractography_mmf(nim, o);');               % CL, which the fixture pins
             o.mmf_confidence = 'csd_peaks';
             evalc('[T, meta] = nim_tractography_mmf(nim, o);');
             evalc('nim_check_tracker_output(T, meta);');
@@ -827,7 +827,7 @@ classdef TestMmfTracker < matlab.unittest.TestCase
             o = tc.holdOpts('march');
             o.seed_mask = false(size(nim.FA)); o.seed_mask(10, 30, 3) = true; o.seed_density = 8;
             o.max_arc = 100; o.max_steps = 500; o.angle_thresh = 225;
-            evalc('[~, mc] = nim_tractography_mmf(nim, o);');                % CL, the default
+            evalc('[~, mc] = nim_tractography_mmf(nim, o);');                % CL, which the fixture pins
             tc.assumeGreaterThan(mc.mmf.zone_fraction, 0);
             nim.peak_w = zeros([size(nim.FA) 3]); nim.peak_w(:, :, :, 1) = 1; nim.peak_w(:, :, :, 2) = 0.6;
             o.mmf_confidence = 'cl_csd';
@@ -848,8 +848,69 @@ classdef TestMmfTracker < matlab.unittest.TestCase
             nim.npeaks = 2 * ones(size(nim.FA)); o.mmf_peak_ratio = 0.7;     % the second peak (0.6) no longer counts
             evalc('[~, m7] = nim_tractography_mmf(nim, o);');
             tc.verifyEqual(m7.mmf.zone_fraction, 0);
-            n1 = rmfield(nim, {'npeaks', 'peak_w'});
-            tc.verifyError(@() nim_tractography_mmf(n1, o), 'mmf:confidence');
+        end
+        function withoutCsdPeaksTheCombinedZoneIsTheZoneOfCl(tc)
+            % mmf.confidence cl_csd is the default of MMF-4s since 2026-12-09, and a dataset
+            % may have no CSD (Sehun, 2026-12-09: "If there is no CSD, then use the CL zone."):
+            % without nim.npeaks and nim.peak_w the tracker takes the zone of CL alone, warns
+            % (mmf:noCsd) and records the confidence in effect (cl) beside the one asked for.
+            % Its tracts are those of mmf.confidence cl, also with the tracker's own default.
+            % Peaks fitted but none found anywhere give the zone of CL too (in a voxel without
+            % a peak CL decides). csd_peaks without peaks stays an error.
+            nim = make_synthetic_nim('crossing');
+            tc.assumeFalse(isfield(nim, 'npeaks') || isfield(nim, 'peak_w'), 'the fixture has no CSD peaks');
+            o = tc.holdOpts('march');
+            o.seed_mask = false(size(nim.FA)); o.seed_mask(10, 30, 3) = true; o.seed_density = 8;
+            o.max_arc = 100; o.max_steps = 500; o.angle_thresh = 225;
+            evalc('[Tc, mc] = nim_tractography_mmf(nim, o);');               % CL, which the fixture pins
+            tc.verifyEqual(mc.mmf.confidence, 'cl');
+            tc.verifyEqual(mc.mmf.confidence_asked, 'cl');
+            tc.assumeGreaterThan(mc.mmf.zone_fraction, 0);
+            o.mmf_confidence = 'cl_csd';
+            tc.verifyWarning(@() quietly(@() nim_tractography_mmf(nim, o)), 'mmf:noCsd');
+            w = warning('off', 'mmf:noCsd'); cw = onCleanup(@() warning(w));
+            evalc('[T, meta] = nim_tractography_mmf(nim, o);');
+            evalc('nim_check_tracker_output(T, meta);');
+            tc.verifyEqual(meta.mmf.confidence, 'cl', 'the confidence in effect');
+            tc.verifyEqual(meta.mmf.confidence_asked, 'cl_csd', 'the confidence of the options');
+            tc.verifyEqual(meta.mmf.zone_fraction, mc.mmf.zone_fraction, 'AbsTol', 1e-12);
+            tc.verifyTrue(isequal(T, Tc), 'without CSD peaks: the tracts of mmf.confidence cl');
+            evalc('[T2, m2] = nim_tractography_mmf(nim, rmfield(o, ''mmf_confidence''));');   % the tracker's own default
+            tc.verifyEqual(m2.mmf.confidence_asked, 'cl_csd', 'the tracker''s own default is cl_csd');
+            tc.verifyEqual(m2.mmf.confidence, 'cl');
+            tc.verifyTrue(isequal(T2, Tc), 'the tracker''s own default without CSD peaks: the tracts of mmf.confidence cl');
+            n0 = nim; n0.npeaks = zeros(size(nim.FA)); n0.peak_w = zeros([size(nim.FA) 3]);   % peaks fitted, none found
+            evalc('[T3, m3] = nim_tractography_mmf(n0, o);');
+            tc.verifyEqual(m3.mmf.confidence, 'cl_csd');
+            tc.verifyEqual(m3.mmf.zone_fraction, mc.mmf.zone_fraction, 'AbsTol', 1e-12, 'no peak in any voxel: CL decides everywhere');
+            tc.assertNumElements(T3, numel(Tc));
+            for q = 1:numel(Tc)
+                tc.verifyEqual(T3{q}, Tc{q}, 'AbsTol', 1e-12, 'no peak in any voxel: the tracts of mmf.confidence cl');
+            end
+            o.mmf_confidence = 'csd_peaks';
+            tc.verifyError(@() nim_tractography_mmf(nim, o), 'mmf:confidence');
+        end
+        function theFieldStepDoesNotRefuseADatasetWithoutCsd(tc)
+            % nim_field provisions the CSD peaks for mmf.confidence cl_csd, the default of
+            % MMF-4s since 2026-12-09. A dataset without a diffusion signal has none: the step
+            % says so and returns the nim as it is (the tracker then takes the zone of CL),
+            % where csd_peaks, which must have them, stays an error, and so does a peaks file
+            % asked for by name that does not exist. MMF-4a reads no confidence: with hold
+            % none nothing is provisioned.
+            nim = make_synthetic_nim('crossing');
+            tc.assumeFalse(isfield(nim, 'npeaks') || isfield(nim, 'bval'), 'the fixture has neither CSD peaks nor a diffusion signal');
+            o = struct('algorithm', 'mmf', 'mmf_hold', 'march', 'mmf_confidence', 'cl_csd');
+            txt = evalc('out = nim_field(nim, o, '''');');
+            tc.verifyTrue(isequal(out, nim), 'the nim is returned as it is');
+            tc.verifyNotEmpty(strfind(txt, 'no CSD peaks for this dataset'), 'the step says that the zone of CL is taken');
+            o.mmf_confidence = 'csd_peaks';
+            tc.verifyError(@() quietly(@() nim_field(nim, o, '')), ?MException);
+            o.mmf_confidence = 'cl_csd'; o.csd_peaks_file = [tempname '.mat'];
+            tc.verifyError(@() quietly(@() nim_field(nim, o, '')), 'nim_field:missingPeaksFile');
+            o = struct('algorithm', 'mmf', 'mmf_hold', 'none', 'mmf_confidence', 'cl_csd');
+            txt = evalc('out = nim_field(nim, o, '''');');
+            tc.verifyTrue(isequal(out, nim));
+            tc.verifyEmpty(strfind(txt, 'CSD'), 'with hold none nothing is provisioned');
         end
         function theSeedsOfClCsdAreThoseOfClOrOfCsdPeaks(tc)
             % mmf.confidence cl_csd (2026-12-09): the zone is the overlap of the zone of cl and
@@ -1636,8 +1697,9 @@ classdef TestMmfTracker < matlab.unittest.TestCase
         end
         function algorithmMmfAloneIsMMF4s(tc)
             % The schema defaults of tractography.mmf are those of MMF-4s (hold: march,
-            % reanchor_tol 0.2 rad, and since 2026-12-04 confidence cl, hold_k 18 and
-            % agree_tol 0.6 rad): a config that only selects the algorithm runs it, and a
+            % reanchor_tol 0.2 rad, since 2026-12-04 hold_k 18 and agree_tol 0.6 rad, and
+            % since 2026-12-09 the combined zone, confidence cl_csd with peak_ratio 0.5;
+            % the zone was confidence cl until then): a config that only selects the algorithm runs it, and a
             % tracker handed none of these options does too. The fixture mmf_dti_4a.yml sets
             % hold: none and reanchor_tol 0.001 and stays MMF-4a.
             here = fileparts(mfilename('fullpath'));
@@ -1648,23 +1710,27 @@ classdef TestMmfTracker < matlab.unittest.TestCase
             evalc('d = nim_config_to_options(load_config_yaml(p));');
             tc.verifyEqual(d.mmf_hold, 'march');
             tc.verifyEqual(d.mmf_reanchor_tol, 0.2);
-            tc.verifyEqual(d.mmf_confidence, 'cl');
+            tc.verifyEqual(d.mmf_confidence, 'cl_csd');
+            tc.verifyEqual(d.mmf_peak_ratio, 0.5);
             tc.verifyEqual(d.mmf_hold_k, 18);
             tc.verifyEqual(d.mmf_agree_tol, 0.6);
             tc.verifyEqual(d.mmf_follow, 'none');
             evalc('m = nim_config_to_options(load_config_yaml(fullfile(cfgdir, ''mmf_dti_march.yml'')));');
-            for f = {'mmf_hold', 'mmf_reanchor_tol', 'mmf_confidence', 'mmf_hold_k', 'mmf_agree_tol', 'mmf_follow'}
+            for f = {'mmf_hold', 'mmf_reanchor_tol', 'mmf_confidence', 'mmf_peak_ratio', 'mmf_hold_k', 'mmf_agree_tol', 'mmf_follow'}
                 tc.verifyEqual(d.(f{1}), m.(f{1}), f{1});
             end
             fixdir = fullfile(fileparts(here), 'fixtures');
             evalc('a = nim_config_to_options(load_config_yaml(fullfile(fixdir, ''mmf_dti_4a.yml'')));');
             tc.verifyEqual(a.mmf_hold, 'none');
             tc.verifyEqual(a.mmf_reanchor_tol, 1e-3);
-            o = rmfield(tc.holdOpts('none'), {'mmf_hold', 'mmf_reanchor_tol', 'mmf_confidence', 'mmf_hold_k', 'mmf_agree_tol', 'mmf_follow'});   % the tracker's own defaults
+            o = rmfield(tc.holdOpts('none'), {'mmf_hold', 'mmf_reanchor_tol', 'mmf_confidence', 'mmf_peak_ratio', 'mmf_hold_k', 'mmf_agree_tol', 'mmf_follow'});   % the tracker's own defaults
+            tc.assumeFalse(isfield(tc.Nim, 'npeaks'), 'the phantom has no CSD peaks');
             evalc('[~, meta] = nim_tractography_mmf(tc.Nim, o);');
             tc.verifyEqual(meta.mmf.hold, 'march');
             tc.verifyEqual(meta.mmf.reanchor_tol, 0.2);
-            tc.verifyEqual(meta.mmf.confidence, 'cl');
+            tc.verifyEqual(meta.mmf.confidence_asked, 'cl_csd');
+            tc.verifyEqual(meta.mmf.confidence, 'cl', 'the phantom has no CSD peaks, so the zone is that of CL (mmf:noCsd)');
+            tc.verifyEqual(meta.mmf.peak_ratio, 0.5);
             tc.verifyEqual(meta.mmf.hold_k, 18);
             tc.verifyEqual(meta.mmf.agree_tol, 0.6);
             tc.verifyEqual(meta.mmf.follow, 'none');
@@ -1680,14 +1746,22 @@ classdef TestMmfTracker < matlab.unittest.TestCase
                 tc.verifyEqual(p.mmf_hold, preset{1});
                 tc.verifyEqual(p.mmf_reanchor_tol, 0.2);
                 tc.verifyEqual(p.angle_thresh, 0);                       % the exit test takes the place of angle_max
-                if strcmp(preset{1}, 'march')    % MMF-4s takes the schema defaults of 2026-12-04, which the fixtures pin to 3 and Inf
+                if strcmp(preset{1}, 'march')    % MMF-4s takes the schema defaults of 2026-12-04 and 2026-12-09, which the fixtures pin to 3, Inf, cl and 0
                     tc.verifyEqual(p.mmf_hold_k, 18);
                     tc.verifyEqual(p.mmf_agree_tol, 0.6);
+                    tc.verifyEqual(p.mmf_confidence, 'cl_csd');
+                    tc.verifyEqual(p.mmf_peak_ratio, 0.5);
                 end
                 p.mmf_hold = 'none'; p.mmf_reanchor_tol = base.mmf_reanchor_tol; p.angle_thresh = base.angle_thresh;
                 p.mmf_hold_k = base.mmf_hold_k; p.mmf_agree_tol = base.mmf_agree_tol;
+                p.mmf_confidence = base.mmf_confidence; p.mmf_peak_ratio = base.mmf_peak_ratio;
                 tc.verifyEqual(p, base);
             end
         end
     end
+end
+
+function quietly(fn)
+% Runs fn with its printed output captured, for verifyWarning (which needs a function handle).
+    evalc('fn();');
 end

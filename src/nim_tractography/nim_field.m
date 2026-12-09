@@ -22,11 +22,18 @@ function nim = nim_field(nim, options, nim_path)
 %                       is provisioned before the dispatch. Supplied peaks use
 %                       the dataset's voxel-axis direction coordinates.
 %
-%   Also: with tractography.mmf.confidence csd_peaks (algorithm mmf, hold or
+%   Also: with tractography.mmf.confidence cl_csd (the schema default since
+%   2026-12-09, the zone of MMF-4s) or csd_peaks (algorithm mmf, hold or
 %   march) the CSD peaks are provisioned as for 'csd', whatever the field, for
 %   the confidence of the hold scheme (nim_tractography_mmf), and likewise
 %   with tractography.mmf.follow csd_peaks (2026-12-03), which follows them
-%   inside the zone.
+%   inside the zone. With cl_csd a dataset whose CSD peaks cannot be had (no
+%   diffusion signal to fit them from) is not refused: the reason is printed,
+%   the nim is returned without peaks, and the tracker takes the zone of CL
+%   alone (its warning mmf:noCsd). csd_peaks, and a supplied peaks file that
+%   is missing or invalid, stay errors. An options struct without
+%   mmf_confidence asks for no peaks (the config pipeline always carries the
+%   schema default).
 %
 %   TRACKING IN A PLANE (tractography.planar xy | xz | yz, 2026-12-01; field dti):
 %   the principal eigenvector of every voxel loses its component along the
@@ -76,8 +83,9 @@ if ~strcmp(plane, 'none')
 end
 
 % The mmf tracker's hold scheme can read its confidence from the number of CSD
-% peaks (tractography.mmf.confidence csd_peaks, 2026-11-27) while it tracks the
-% dti field: the peaks are provisioned as for field=csd (same settings, same cache).
+% peaks (tractography.mmf.confidence csd_peaks, 2026-11-27, and cl_csd, 2026-12-09,
+% the schema default) while it tracks the dti field: the peaks are provisioned as
+% for field=csd (same settings, same cache). A missing mmf_confidence asks for none.
 alg  = lower(char(string(getfield_default(options, 'algorithm', ''))));
 conf = lower(char(string(getfield_default(options, 'mmf_confidence', 'cl'))));
 hold = lower(char(string(getfield_default(options, 'mmf_hold', 'march'))));
@@ -90,7 +98,26 @@ if (need_conf || need_foll) && any(strcmp(alg, {'', 'mmf'})) && ~strcmp(hold, 'n
     else
         fprintf('mmf.follow=csd_peaks: provisioning the CSD peaks the hold scheme follows in the zone\n');
     end
-    nim = provision_csd(nim, options, nim_path);
+    if strcmp(conf, 'cl_csd') && ~need_foll
+        % cl_csd is the default confidence of MMF-4s, and a dataset may have no CSD (Sehun, 2026-12-09:
+        % "If there is no CSD, then use the CL zone."): where the peaks cannot be had the tracker takes
+        % the zone of CL alone (warning mmf:noCsd). A supplied peaks file that is missing or invalid
+        % stays an error: it was asked for by name.
+        try
+            nim = provision_csd(nim, options, nim_path);
+        catch err
+            if any(strcmp(err.identifier, {'nim_field:missingPeaksFile', 'nim_field:invalidPeaksFile'}))
+                rethrow(err);
+            end
+            why = err.message;
+            if ~all(isfield(nim, {'img', 'bval', 'bvec'}))
+                why = 'the dataset has no diffusion signal to fit them from: nim.img, nim.bval, nim.bvec';
+            end
+            fprintf('mmf.confidence=cl_csd: no CSD peaks for this dataset (%s); the hold scheme takes the zone of CL alone, as mmf.confidence cl\n', why);
+        end
+    else
+        nim = provision_csd(nim, options, nim_path);
+    end
 end
 end
 
