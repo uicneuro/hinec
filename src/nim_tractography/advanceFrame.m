@@ -265,6 +265,14 @@ function [tracts, frames, info] = advanceFrame(w, mf, dom, seeds, dir0, h, smax,
 %                 guide; a tract that has reached trusted data and enters the
 %                 zone again coasts on its buffer as without 'Guide'. Default
 %                 false (every node of the zone takes the guide: MMF-4c).
+%       'SeedFillBuffer'
+%                 with 'SeedFollow' (2026-12-10, MMF-4sc with the buffer
+%                 filled): true = the steps of a tract following from its seed
+%                 in the zone (on the guide, or reading the data) enter the
+%                 buffer; once the buffer holds 'HoldK' connections the follow
+%                 ends and the tract coasts on the buffer, as a tract of the
+%                 zone, until trusted data. A step in the zone gives no sigma.
+%                 Default false.
 %       'SeedBorrow'
 %                 the hold scheme (2026-12-08, scheme 3, a trial): a struct with
 %                 H and K [nseed x spacedim] (NaN rows: none), the heading and
@@ -522,6 +530,7 @@ confidence = [];             % the hold scheme: confidence of the data (handle o
 holdMin    = 0.2;
 seedFollow = false;          % the hold scheme: a seed in the zone reads the data until its first trusted node ('SeedFollow', 2026-12-08)
 seedBorrow = [];             % 'SeedBorrow' (2026-12-08, scheme 3): heading H and curvature K borrowed from a nearby tract
+seedFill   = false;          % 'SeedFillBuffer' (2026-12-10): follow from a zone seed only until the buffer is full, then coast
 guideFO    = false;          % 'GuideFollowOnly' (2026-12-09, MMF-4sc): the guide only for tracts following from their seed in the zone
 seedHead   = [];             % 'SeedHeading' (2026-12-08): the starting direction of a seed in the zone that follows the guide
 seedGrace  = 0;              % the hold scheme: arc length from the seed over which the data are read whatever the confidence ('SeedGrace', 2026-11-25)
@@ -577,6 +586,11 @@ for n = 1:2:numel(varargin)
             seedFollow = logical(val);
         case 'seedborrow'
             seedBorrow = val;
+        case 'seedfillbuffer'
+            if ~(islogical(val) || isnumeric(val)) || ~isscalar(val)
+                error('advanceFrame:badOptions', '''SeedFillBuffer'' must be true or false.');
+            end
+            seedFill = logical(val);
         case 'guidefollowonly'
             if ~(islogical(val) || isnumeric(val)) || ~isscalar(val)
                 error('advanceFrame:badOptions', '''GuideFollowOnly'' must be true or false.');
@@ -697,6 +711,9 @@ useHold = ~isempty(evalCL);
 useGuide = ~isempty(guide);                           % 'Guide' (2026-12-03): the tract follows a direction of the data in the zone
 if useGuide && ~useHold
     error('advanceFrame:badOptions', '''Guide'' belongs to the hold scheme: give ''Confidence'' as well.');
+end
+if seedFill && ~seedFollow
+    error('advanceFrame:badOptions', '''SeedFillBuffer'' needs ''SeedFollow''.');
 end
 if guideFO && ~(useGuide && seedFollow)
     error('advanceFrame:badOptions', '''GuideFollowOnly'' needs ''Guide'' and ''SeedFollow''.');
@@ -982,12 +999,16 @@ for n = 1:nstep
             else                                                       % (the steps of 'ExitDelay', obsolete, neither counted nor reset)
                 coast(k) = 0;
             end
-            if ~zoneS(q) && ~forcedS(q) && ~fR(q) && isfinite(maxRot(q)) && th(q) <= holdCap   % a trusted node enters the ring (not one read by 'SeedFollow')
+            fillS = seedFill && fR(q) && follow(k);                    % 'SeedFillBuffer': a step following from the seed, still in the zone
+            if ((~zoneS(q) && ~forcedS(q) && ~fR(q)) || fillS) && isfinite(maxRot(q)) && th(q) <= holdCap   % a trusted node enters the ring (not one read by 'SeedFollow', unless 'SeedFillBuffer')
                 slot = mod(hcount(k), holdK) + 1;
                 hbuf(k, slot, :, :) = Om1(q, :, :);
                 sbuf(k, slot, :, :) = blM(q, :, :);  dbuf(k, slot) = dvM(q);  abuf(k, slot) = sA;
-                if graceLow(q), sbuf(k, slot, :, :) = NaN; end         % a grace node in the untrusted region gives no sigma (2026-11-25)
+                if graceLow(q) || fillS, sbuf(k, slot, :, :) = NaN; end   % a grace node in the untrusted region, or a followed step in the zone, gives no sigma
                 hcount(k) = hcount(k) + 1;
+                if fillS && hcount(k) >= holdK                           % 'SeedFillBuffer': the buffer is full: the follow ends, the tract coasts on it
+                    follow(k) = false;  guidedN(k) = false;
+                end
             end
         end
         if ~isfinite(maxRot(q))                                        % the step is not taken:

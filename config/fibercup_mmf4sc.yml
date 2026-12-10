@@ -1,4 +1,11 @@
-# fibercup_mmf4sc — MMF-4sc on the FiberCup phantom (a trial, 2026-12-09).
+# fibercup_mmf4sc — MMF-4sc on the FiberCup phantom (a trial; redefined 2026-12-10).
+#
+# Sehun, 2026-12-10: "For MMF-4sc, from the seeds, follow the highest peak until it fills the
+# buffer and drift until it reaches the trusted zone." and "Ignore the previous version of
+# MMF-4sc". So a seed in the zone follows the largest CSD peak for hold_k (18) steps, which
+# fill its buffer, then coasts on that buffer until trusted data (mmf.seed_fill_buffer). The
+# version of 2026-12-09 (follow the peak all the way to trusted data) is this config with
+# --set mmf.seed_fill_buffer=false. Below, the description of 2026-12-09:
 #
 # MMF-4sc is MMF-4s (config/fibercup_mmf4s.yml, the combined zone cl_csd, 18 nodes,
 # 0.6 rad, hold_min 0.2) that tracks every seed (Sehun, 2026-12-09):
@@ -51,4 +58,5 @@ tractography:
     confidence: cl_csd      # the combined zone: CL below hold_min AND 2+ CSD peaks (default of MMF-4s, 2026-12-09)
     peak_ratio: 0.5         # a CSD peak counts when it is at least half the largest of its voxel
     agree_tol: 0.6
-    seed_highest_peak: true # MMF-4sc: every seed; a seed in the zone follows the largest CSD peak until trusted data
+    seed_highest_peak: true # MMF-4sc: every seed; a seed in the zone starts on its largest CSD peak
+    seed_fill_buffer: true  # ... and follows the largest peak only until the buffer is full, then coasts on it (2026-12-10)

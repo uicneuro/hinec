@@ -637,6 +637,9 @@ classdef TestMmfTracker < matlab.unittest.TestCase
         end
     end
     methods
+        function n = halfName(~, q)
+            names = {'forward', 'backward'}; n = names{q};
+        end
         function o = holdOpts(tc, scheme)
             % The options of config/mmf_dti_march.yml (and of the fixture mmf_dti_4h.yml) on the phantoms.
             o = tc.Opts; o.mmf_connection = 'nodal'; o.mmf_hold = scheme; o.mmf_reanchor_tol = 0.2;
@@ -1799,6 +1802,39 @@ classdef TestMmfTracker < matlab.unittest.TestCase
             end
             o.mmf_follow = 'csd_peaks';
             tc.verifyError(@() nim_tractography_mmf(nim, o), 'mmf:follow', 'not with MMF-4c');
+        end
+        function mmf4scFillsTheBufferThenCoasts(tc)
+            % mmf.seed_fill_buffer (MMF-4sc as redefined 2026-12-10): a seed in the zone follows the
+            % largest CSD peak only until its buffer holds hold_k connections (the followed steps
+            % enter it); the tract then coasts on that buffer until trusted data. On the circle the
+            % buffer carries the curvature of the circle, so the coast stays near it.
+            [nim, r, phi] = tc.spiralNim(pi/2);
+            sector = phi > deg2rad(40) & phi < deg2rad(80);
+            dims = size(nim.FA); dx = r .* cos(phi); dy = r .* sin(phi);
+            along  = cat(4, -dy ./ r, dx ./ r, zeros(dims));
+            radial = cat(4, dx ./ r, dy ./ r, zeros(dims));
+            nim = tc.withPeaks(tc.degenerate(nim, sector), along, radial, sector, 0.8);
+            seed = false(dims); seed(36, 45, 5) = true;                  % phi = 69 deg: in the sector
+            o = tc.holdOpts('march'); o.seed_mask = seed; o.trace = true; o.trace_max = 0;
+            o.mmf_confidence = 'cl'; o.mmf_seed_highest_peak = true; o.mmf_hold_k = 6; o.mmf_seed_fill_buffer = true;
+            evalc('[T, meta] = nim_tractography_mmf(nim, o);');
+            evalc('nim_check_tracker_output(T, meta);');
+            tc.assertNumElements(T, 1);
+            tc.verifyTrue(meta.mmf.seed_fill_buffer);
+            P = T{1}; r0 = norm([36 45] - tc.C);
+            d = abs(sqrt(sum((P(:, 1:2) - tc.C) .^ 2, 2)) - r0);
+            tc.verifyLessThan(max(d), 1.0, 'the coast on the filled buffer stays near the circle');
+            jj = [0 0];                                                  % the half with the longer stretch of the zone (towards phi = 40 deg)
+            for q = 1:2
+                c = meta.trace(1).(tc.halfName(q)).confidence;
+                jq = find(c >= meta.mmf.hold_min, 1); if isempty(jq), jq = numel(c) + 1; end
+                jj(q) = jq;
+            end
+            [j, q] = max(jj); rz = meta.trace(1).(tc.halfName(q));
+            tc.assertGreaterThan(j, 12, 'the sector is longer than the buffer');
+            tc.verifyTrue(all(rz.guided(2:6)), 'the first hold_k steps follow the largest peak');
+            tc.verifyFalse(any(rz.guided(9:j-1)), 'after the buffer is full no peak is followed');
+            tc.verifyTrue(all(rz.coasted(9:j-1)), 'after the buffer is full the tract coasts');
         end
         function aZoneSeedBorrowsTheStartOfANearbyTract(tc)
             % mmf.seed_borrow (scheme 3, a trial, 2026-12-08): the seeds in trusted data are
