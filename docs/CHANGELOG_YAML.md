@@ -1,5 +1,63 @@
 # YAML Configuration Changelog
 
+## 2026-12-14 - `mmf.coast_pull`: the coast of MMF-4s pulled toward the CSD peaks (default 0.25)
+
+- Sehun, 2026-12-14: "Let's implement 1 to MMF-4s." (option 1 against tracts that leave
+  their bundle sideways during a coast: correct the coast with the nearest CSD peak).
+- New key `tractography.mmf.coast_pull` (default `0.25`, range 0 to 1): at every node where
+  the tract coasts on its buffer, where a CSD peak lies within `follow_tol` (0.6 rad) of the
+  heading, the heading turns toward the peak nearest it, this fraction of the way per voxel
+  of arc (`1 - (1 - coast_pull)^h` per step). The buffer's curvature is kept. `0` = the plain
+  coast. No effect with `follow: csd_peaks` (MMF-4c) or `hold: none` (MMF-4a); without CSD
+  peaks the coast is not pulled (warning `mmf:noCsdPull`). `meta.mmf.pulled_fraction`
+  gives the share of the steps that were pulled.
+
+## 2026-12-14 - MMF-4s tracks every seed: `mmf.seed_highest_peak` and `mmf.seed_fill_buffer` on by default
+
+- Sehun, 2026-12-14: "For MMF-4s, tracking starts even in untrusted zone. It follows the
+  largest peak of CSD until it fills the buffer than propagates according to the buffer's
+  curvature".
+- New keys of `tractography.mmf` (2026-12-09 and 12-10, trials), now
+  `true` by default:
+  - `seed_highest_peak`: every seed is tracked. A seed in trusted data is tracked by
+    MMF-4s as before. A seed in the zone starts on the largest CSD peak of its voxel and
+    follows the largest CSD peak within `follow_tol` of its heading (reading the data
+    where none lies within).
+  - `seed_fill_buffer`: that follow lasts only until the buffer holds `hold_k`
+    connections (the followed steps enter it); the tract then propagates on the buffer's
+    curvature (coasts) until trusted data, where MMF-4s applies as usual.
+- `seed_highest_peak: false` gives the MMF-4s of before (seeds in trusted data only);
+  `seed_fill_buffer: false` the 2026-12-09 version (follow the peak to trusted data).
+- Ignored with `follow: csd_peaks` (MMF-4c keeps its seeds). Without CSD peaks only the
+  seeds in trusted data are tracked, with warning `mmf:noCsdSeeds`. With `seed_borrow` or
+  `seed_grace` > 0 set `seed_highest_peak: false`. `hold: none` (MMF-4a) is unchanged.
+- FiberCup, all 99 396 seeds (2026-12-10): VC 9.6%, IC 3.0%, NC 87.4%, VB 7, IB 37,
+  overall 1.26 (seeds in trusted data only: 39 748 tracts, 16.0 / 3.2 / 80.8, 1.17).
+
+## 2026-12-09 - `mmf.seed_follow`, `mmf.seed_peak` (scheme 1) and `mmf.seed_borrow` (scheme 3): tracking every seed, all optional
+
+- New keys of `tractography.mmf` (2026-12-08), read with `hold: hold` or `march`:
+  - `seed_follow` (default `false`): every seed is tracked whatever `seed_trusted`; a
+    tract seeded in the zone reads the data like MMF-4a until its first node with
+    confidence at least `hold_min`, and the scheme applies from there (the nodes read
+    before it do not enter the buffer).
+  - `seed_peak` (default `true`; scheme 1): with `seed_follow` and `follow: csd_peaks`
+    (MMF-4c) such a seed starts on the largest CSD peak of its voxel and follows the peak
+    nearest its heading until trusted data, reading the data where no peak lies within
+    `follow_tol`.
+  - `seed_borrow` (default `false`; scheme 3, a trial; it turns `seed_follow` on): two passes. The seeds
+    in trusted data first; then a seed in the zone takes the heading and the curvature
+    of the nearest node of those tracts in its voxel (up to 8 nodes kept per voxel),
+    starts with a buffer of that one connection and is tracked as a node of the zone. A
+    seed in the zone without such a node follows the data as with `seed_follow`.
+- Nothing changes without these keys: the defaults track only the seeds in trusted data
+  (`seed_trusted: true`), as since 2026-11-26. `seed_borrow` was the default for some
+  hours on 2026-12-09 and was undone the same day. `seed_grace` > 0 goes with neither
+  `seed_follow` nor `seed_borrow`. `hold: none` (MMF-4a) is unchanged.
+- FiberCup, all 99 396 seeds (2026-12-08), with `seed_borrow`: MMF-4c VC 16.0%, IC 3.5%, NC 80.5%, overall
+  1.16 (scheme 1: 15.7 / 3.9 / 80.4 / 1.17; valid seeds only: 22.8 / 2.8 / 74.3 / 1.07);
+  MMF-4s 8.9 / 0.8 / 90.3 / 1.28 (valid seeds only: 11.5 / 0.3 / 88.2 / 1.25).
+
 ## 2026-12-09 - the combined zone is the default of MMF-4s: `mmf.confidence` `cl_csd`, `mmf.peak_ratio` 0.5
 
 - Decided on 2026-12-09, after the FiberCup test of that day: the confidence zone of

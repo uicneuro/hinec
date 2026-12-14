@@ -30,6 +30,8 @@
 # lines are in the header of config/fibercup_mmf4s.yml), MMF-4s (that config) and MMF-4c
 # (this one). MMF-4s and MMF-4c track only the seeds in trusted data, and their zones
 # trust different seeds, so the four are compared on the seeds that both zones trust.
+# --set mmf.seed_follow=true tracks every seed (MMF-4c: a seed in the zone starts on its
+# largest CSD peak, scheme 1); --set mmf.seed_borrow=true is scheme 3, a trial (2026-12-08).
 #
 # These are settings of this phantom. On brain data MMF-4c is config/mmf_dti_mmf4c.yml
 # (the schema defaults of MMF-4s with the CSD peaks for the zone and the direction in it).

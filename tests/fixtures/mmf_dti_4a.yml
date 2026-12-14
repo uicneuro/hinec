@@ -31,3 +31,6 @@ tractography:
     agree_tol: inf        # tests of the tracker were written for (MMF-4s has 18 and 0.6 since)
     confidence: cl        # the zone of the tensor CL alone and every CSD peak counted, the schema
     peak_ratio: 0         # defaults until 2026-12-09 (MMF-4s has the combined zone cl_csd and 0.5 since)
+    seed_highest_peak: false  # the seeds in trusted data only, the schema default until 2026-12-14
+    seed_fill_buffer: false   # with seed_highest_peak: follow the peak to trusted data (the tests of 2026-12-09)
+    coast_pull: 0         # the plain coast, the schema default until 2026-12-14

@@ -48,6 +48,14 @@
 # 0.6 rad, the combined zone and peak_ratio 0.5 are the schema defaults of MMF-4s, and
 # only hold_min 0.2 is run.
 #
+# Since 2026-12-14 MMF-4s tracks every seed (schema defaults mmf.seed_highest_peak and
+# mmf.seed_fill_buffer true): a seed in the zone follows the largest CSD peak until its
+# buffer holds 18 connections, then propagates on the buffer's curvature until trusted data.
+# FiberCup, all 99 396 seeds (2026-12-10, without mmf.coast_pull): VC 9.6%, IC 3.0%, NC 87.4%,
+# overall 1.26. Since 2026-12-14 the coast is also pulled toward the CSD peaks (mmf.coast_pull
+# 0.25; not yet run on FiberCup).
+# --set mmf.seed_highest_peak=false gives the seeds in trusted data only (the numbers above).
+#
 # The two baselines of the comparison, as they were run on the same nim:
 #   RK4     ./bin/run_tractography.sh fibercup --source <nim> --set termination.fa_min=0.03 \
 #             --set termination.min_arc=0 --set seeding.density=49 --set algorithm=hinec
