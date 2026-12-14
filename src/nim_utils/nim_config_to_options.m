@@ -162,6 +162,7 @@ function options = nim_config_to_options(config)
     options.mmf_seed_peak      = t.mmf.seed_peak;
     options.mmf_seed_highest_peak = t.mmf.seed_highest_peak;
     options.mmf_seed_fill_buffer = t.mmf.seed_fill_buffer;
+    options.mmf_coast_pull = t.mmf.coast_pull;
     options.mmf_seed_borrow    = t.mmf.seed_borrow;
     options.mmf_mask_stop      = t.mmf.mask_stop;
     options.mmf_fa_stop        = t.mmf.fa_stop;

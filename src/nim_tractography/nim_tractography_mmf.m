@@ -274,7 +274,7 @@ function [tracks, meta] = nim_tractography_mmf(nim, options)
 %                      'map' (2026-11-27): the volume in mmf_confidence_file
 %                      (NIfTI, or MAT with a variable 'confidence'), on the
 %                      dataset grid, e.g. 1 = trusted, 0 = a known crossing
-%   mmf_seed_highest_peak  with mmf_hold and mmf_follow none, true = MMF-4sc
+%   mmf_seed_highest_peak  with mmf_hold and mmf_follow none, true = MMF-4s from every seed
 %                      (2026-12-09): every seed is tracked; a seed in trusted data
 %                      is tracked by the scheme as usual; a seed in the zone starts
 %                      on the largest CSD peak of its voxel and follows, node by
@@ -455,27 +455,39 @@ if use_hold && seed_follow
     end
     seed_trusted = false;                               % every seed is tracked: those in the zone follow the data until their first trusted node
 end
-seed_highest = logical(o('mmf_seed_highest_peak', false)) && use_hold;   % MMF-4sc (tractography.mmf.seed_highest_peak, 2026-12-09; default false)
-seed_fill    = false;                                   % its variant mmf.seed_fill_buffer (2026-12-10), read below
+seed_highest = logical(o('mmf_seed_highest_peak', false)) && use_hold;   % MMF-4s from every seed (tractography.mmf.seed_highest_peak; 2026-12-09, the HINEC default since 2026-12-14); false here so that a hand-built option struct keeps the trusted seeds
+seed_fill    = false;                                   % mmf.seed_fill_buffer (2026-12-10), read below
+has_pk = isfield(nim, 'peaks') && ~isempty(nim.peaks) && isfield(nim, 'npeaks') && ~isempty(nim.npeaks) && isfield(nim, 'peak_w');   % the CSD peaks a tract can follow or be pulled toward
+if seed_highest && use_follow                           % MMF-4c (follow csd_peaks) is another scheme: it keeps its own seeds
+    fprintf('nim_tractography_mmf: mmf.seed_highest_peak is ignored with mmf.follow csd_peaks (MMF-4c)\n');
+    seed_highest = false;
+end
+if seed_highest && ~has_pk                           % no CSD peaks: the seeds in trusted data only, as before 2026-12-14
+    warning('mmf:noCsdSeeds', ['nim_tractography_mmf: mmf.seed_highest_peak needs the CSD peaks nim.peaks, nim.npeaks and nim.peak_w ' ...
+            '(provisioned by nim_field from tractography.csd.*); without them only the seeds in trusted data are tracked.']);
+    seed_highest = false;
+end
 if seed_highest
-    if use_follow
-        error('mmf:follow', 'nim_tractography_mmf: tractography.mmf.seed_highest_peak (MMF-4sc) goes with mmf.follow none: MMF-4c (follow csd_peaks) is another scheme.');
-    end
     if seed_borrow
-        error('mmf:hold', 'nim_tractography_mmf: tractography.mmf.seed_highest_peak (MMF-4sc) does not go with mmf.seed_borrow.');
-    end
-    if ~(isfield(nim, 'peaks') && ~isempty(nim.peaks) && isfield(nim, 'npeaks') && ~isempty(nim.npeaks) && isfield(nim, 'peak_w'))
-        error('mmf:follow', ['nim_tractography_mmf: mmf.seed_highest_peak (MMF-4sc) needs the CSD peaks nim.peaks, nim.npeaks and nim.peak_w ' ...
-              '(provisioned by nim_field from tractography.csd.*).']);
+        error('mmf:hold', 'nim_tractography_mmf: tractography.mmf.seed_highest_peak does not go with mmf.seed_borrow (set seed_highest_peak false).');
     end
     if seed_grace > 0
-        error('mmf:hold', 'nim_tractography_mmf: tractography.mmf.seed_grace > 0 does not go with mmf.seed_highest_peak.');
+        error('mmf:hold', 'nim_tractography_mmf: tractography.mmf.seed_grace > 0 does not go with mmf.seed_highest_peak (set seed_highest_peak false).');
     end
-    seed_fill = logical(o('mmf_seed_fill_buffer', false));   % MMF-4sc variant (2026-12-10): follow only until the buffer is full, then coast
+    seed_fill = logical(o('mmf_seed_fill_buffer', false));   % the start of a zone seed (2026-12-10): follow only until the buffer is full, then coast
     seed_follow  = true;                                % every seed is tracked; those in the zone follow the largest peak until trusted data
     seed_trusted = false;
 end
-seed_peak    = (logical(o('mmf_seed_peak', true)) && use_hold && seed_follow && use_follow) || seed_highest;   % scheme 1 of MMF-4c (tractography.mmf.seed_peak, 2026-12-08); the start of MMF-4sc
+coast_pull = double(o('mmf_coast_pull', 0));            % 2026-12-14 (Sehun "implement 1 to MMF-4s"): the coast pulled toward the CSD peak nearest its heading, a fraction per voxel of arc; 0 = none. The schema default is 0.25; 0 here so that a hand-built option struct keeps the plain coast
+if ~(isscalar(coast_pull) && coast_pull >= 0 && coast_pull <= 1)
+    error('mmf:hold', 'nim_tractography_mmf: mmf.coast_pull must lie in [0, 1].');
+end
+if ~use_hold || use_follow, coast_pull = 0; end     % MMF-4c follows the peak in the zone already; MMF-4a has no coast
+if coast_pull > 0 && ~has_pk
+    warning('mmf:noCsdPull', 'nim_tractography_mmf: mmf.coast_pull needs the CSD peaks; without them the coast is not pulled.');
+    coast_pull = 0;
+end
+seed_peak    = (logical(o('mmf_seed_peak', true)) && use_hold && seed_follow && use_follow) || seed_highest;   % scheme 1 of MMF-4c (tractography.mmf.seed_peak, 2026-12-08); the start of MMF-4s from a zone seed
 maxTurn = deg2rad(nim_angle_limit(options.angle_thresh, h));   % min(angle_max*h, 90) deg per step; Inf disables
 angle_off = ~isfinite(maxTurn);
 if angle_off
@@ -517,7 +529,7 @@ end
 CLI = []; TSI = []; CLI2 = []; TSI2 = []; probes = zeros(0, 3); PK = []; PW = [];
 if use_hold
     L  = sort(double(nim.eval), 4, 'descend');
-    if use_follow || seed_highest                  % mmf.follow csd_peaks (2026-12-03), mmf.seed_highest_peak (2026-12-09): the peaks of the tissue voxels a tract may follow
+    if use_follow || seed_highest || coast_pull > 0   % mmf.follow csd_peaks (2026-12-03), mmf.seed_highest_peak (2026-12-09): the peaks of the tissue voxels a tract may follow
         PK = peak_table(nim, peak_ratio, L(:, :, :, 1) > 0 & prop & double(nim.FA) >= termination_fa, normal);
         PW = reshape(double(nim.peak_w), [], size(PK, 2));   % their weights (NaN where the peak does not count)
         PW(~isfinite(PK(:, :, 1))) = NaN;
@@ -655,8 +667,12 @@ if use_hold
     if use_follow
         hold_args = [hold_args, {'Guide', @(X, V) peak_guide_at(X, V, fld), 'GuideTol', follow_tol}];
     end
-    if seed_highest                                 % MMF-4sc: the largest peak, only for the tracts following from their seed in the zone
+    if seed_highest                                 % MMF-4s from every seed: the largest peak, only for the tracts following from their seed in the zone
         hold_args = [hold_args, {'Guide', @(X, V) highest_peak_guide_at(X, V, fld), 'GuideTol', follow_tol, 'GuideFollowOnly', true, 'SeedFillBuffer', seed_fill}];
+    end
+    if coast_pull > 0                               % 2026-12-14: a coasting node turns its heading part of the way toward the CSD peak nearest it, within follow_tol
+        hold_args = [hold_args, {'Pull', @(X, V) peak_guide_at(X, V, fld), 'PullTol', follow_tol, 'PullWeight', 1 - (1 - coast_pull) ^ h}];
+        fprintf('MMF: coast_pull %.3g per voxel of arc (%.3g per step): a node that coasts on its buffer turns its heading that far toward the CSD peak nearest it, where one lies within %.3g rad; the buffer''s curvature is kept\n', coast_pull, 1 - (1 - coast_pull) ^ h, follow_tol);
     end
     fprintf('MMF: %s through degenerate data, %s below %.3g (%.1f%% of the tissue voxels) eroded by %.3g voxel, from %d trusted nodes, %s, %s\n', ...
         ifelse(strcmp(hold_mode, 'hold'), 'MMF-4h holds the connection', 'MMF-4s marches the connection'), ...
@@ -664,8 +680,8 @@ if use_hold
         ifelse(isfinite(coast_max), sprintf('at most %.3g voxels of arc', coast_max), 'no cap of the coast'), ...
         ifelse(seed_grace > 0, sprintf('no exit test, the data read for %.3g voxel from every seed (seed_grace)', seed_grace), 'no exit test'));
     if seed_highest
-        fprintf('MMF-4sc (seed_highest_peak): every seed is tracked; a seed in the zone starts on the largest CSD peak of its voxel and follows the largest CSD peak within %.3g rad of its heading until its first trusted node (reading the data where none lies within), then the scheme as usual; a tract entering the zone again coasts on its buffer\n', follow_tol);
-        if seed_fill, fprintf('MMF-4sc seed_fill_buffer: the follow from a zone seed ends once the buffer holds %d connections; the tract then coasts on it until trusted data\n', hold_k); end
+        fprintf('MMF-4s (seed_highest_peak): every seed is tracked; a seed in the zone starts on the largest CSD peak of its voxel and follows the largest CSD peak within %.3g rad of its heading until its first trusted node (reading the data where none lies within), then the scheme as usual; a tract entering the zone again coasts on its buffer\n', follow_tol);
+        if seed_fill, fprintf('MMF-4s seed_fill_buffer: the follow from a zone seed ends once the buffer holds %d connections; the tract then coasts on it until trusted data\n', hold_k); end
     elseif seed_peak
         fprintf('MMF: seed_peak: a seed in the zone starts on the largest CSD peak of its voxel and follows the CSD peak nearest its heading until its first trusted node, reading the data where no peak lies within follow_tol\n');
     end
@@ -745,6 +761,7 @@ term  = cell(n_seeds, 2);                       % termination reason per half
 trace_fwd = cell(n_seeds, 1); trace_bwd = cell(n_seeds, 1);
 n_re = 0; n_st = 0; n_co = 0; n_on = 0;         % re-anchored steps / steps / coasted steps / steps coasted on at a trusted node (mmf.agree_tol)
 n_gu = 0;                                       % steps that end at a node of the zone where the tract follows a CSD peak (mmf.follow)
+n_pu = 0;                                       % steps that end at a coasting node pulled toward a CSD peak (mmf.coast_pull, 2026-12-14)
 chunk = 4000;
 progress = nim_tracking_progress('MMF', numel(live));
 t0 = tic;
@@ -853,6 +870,7 @@ for c0 = 1:chunk:numel(livep)
                 n_on = n_on + nnz(info.coasted{q}(2:size(P, 1)) & info.confidence{q}(2:size(P, 1)) >= hold_min);
             end
             if use_follow || seed_highest, n_gu = n_gu + nnz(info.guided{q}(2:size(P, 1))); end
+            if coast_pull > 0, n_pu = n_pu + nnz(info.pulled{q}(2:size(P, 1))); end
             if do_trace(k)
                 rec = trace_record(P, fr{q}, info, q, h, term{k, dirn}, dirnames{dirn}, fld);
                 if dirn == 1, trace_fwd{k} = rec; else, trace_bwd{k} = rec; end
@@ -895,7 +913,7 @@ meta.n_seeds     = n_seeds;
 meta.mmf = struct('order', order, 'mode', mode, 'reanchor_tol', rtol, 'twist', 'zero', 'planar', plane, ...
                   'max_turn_rad', ifelse(angle_off, Inf, maxTurn), 'gradient_delta', delta, 'connection', conn, 'kernel', kernel, ...
                   'hold', hold_mode, 'hold_min', hold_min, 'hold_k', hold_k, 'hold_guard', hold_guard, 'zone_fraction', zone_fraction, ...
-                  'coast_max', coast_max, 'agree_tol', ifelse(use_hold, agree_tol, Inf), 'coasted_on_fraction', n_on / max(n_st, 1), 'follow', ifelse(use_hold, follow, 'none'), 'follow_tol', follow_tol, 'guided_fraction', n_gu / max(n_st, 1), 'seed_trusted', seed_trusted, 'seed_follow', use_hold && seed_follow, 'seed_peak', seed_peak, 'seed_borrow', seed_borrow, 'seed_highest_peak', seed_highest, 'seed_fill_buffer', seed_fill, 'seed_grace', ifelse(use_hold, seed_grace, 0), 'mask_stop', mask_stop, 'fa_stop', fa_stop, 'confidence', ifelse(use_hold, confidence, 'none'), 'confidence_asked', ifelse(use_hold, confidence_asked, 'none'), 'peak_ratio', peak_ratio, 'confidence_file', ifelse(use_hold && strcmp(confidence, 'map'), confidence_file, ''), ...
+                  'coast_max', coast_max, 'agree_tol', ifelse(use_hold, agree_tol, Inf), 'coasted_on_fraction', n_on / max(n_st, 1), 'follow', ifelse(use_hold, follow, 'none'), 'follow_tol', follow_tol, 'guided_fraction', n_gu / max(n_st, 1), 'seed_trusted', seed_trusted, 'seed_follow', use_hold && seed_follow, 'seed_peak', seed_peak, 'seed_borrow', seed_borrow, 'seed_highest_peak', seed_highest, 'seed_fill_buffer', seed_fill, 'coast_pull', coast_pull, 'pulled_fraction', n_pu / max(n_st, 1), 'seed_grace', ifelse(use_hold, seed_grace, 0), 'mask_stop', mask_stop, 'fa_stop', fa_stop, 'confidence', ifelse(use_hold, confidence, 'none'), 'confidence_asked', ifelse(use_hold, confidence_asked, 'none'), 'peak_ratio', peak_ratio, 'confidence_file', ifelse(use_hold && strcmp(confidence, 'map'), confidence_file, ''), ...
                   'reanchored_fraction', n_re / max(n_st, 1), 'coasted_fraction', n_co / max(n_st, 1), 'seeds_alive', nnz(alive_seed), ...
                   'seeds_skipped', struct('reason', {reshape(names(has), [], 1)}, 'count', {skipped_cnt(has)}));
 tt = term(alive_seed, :); tt = tt(:); tt = tt(~cellfun(@isempty, tt));
@@ -923,7 +941,8 @@ fprintf('MMF: %d of %d seeds gave a track >= %.3g voxels; %.1f%% of the steps re
     numel(tracks), n_seeds, min_length, 100 * meta.mmf.reanchored_fraction, 100 * meta.mmf.coasted_fraction, ...
     [ifelse(use_hold && isfinite(agree_tol), sprintf(' (%.1f%% of the steps coasted on in trusted data, agree_tol)', 100 * meta.mmf.coasted_on_fraction), ''), ...
      ifelse(use_follow, sprintf(' (%.1f%% of the steps followed a CSD peak in the zone, follow)', 100 * meta.mmf.guided_fraction), ''), ...
-     ifelse(seed_highest, sprintf(' (%.1f%% of the steps followed the largest CSD peak from a seed in the zone, MMF-4sc)', 100 * meta.mmf.guided_fraction), '')]);
+     ifelse(seed_highest, sprintf(' (%.1f%% of the steps followed the largest CSD peak from a seed in the zone)', 100 * meta.mmf.guided_fraction), ''), ...
+     ifelse(coast_pull > 0, sprintf(' (%.1f%% of the steps coasted pulled toward a CSD peak, coast_pull)', 100 * meta.mmf.pulled_fraction), '')]);
 
 end
 
@@ -1205,7 +1224,7 @@ rec = struct('direction', dirname, 'pos', P, 'dir', reshape(F(1:n, 1, :), n, 3),
              'turn', [rad2deg(info.turn{q}(1:n-1)); NaN], 'flip', false(n, 1), ...
              'drift', info.drift{q}(1:n), 'reanchored', info.reanchored{q}(1:n), ...
              'kappa', info.kappa{q}(1:n), 's', info.s{q}(1:n), 'coasted', info.coasted{q}(1:n), ...
-             'guided', info.guided{q}(1:n), ...
+             'guided', info.guided{q}(1:n), 'pulled', info.pulled{q}(1:n), ...
              'confidence', info.confidence{q}(1:n), 'n_steps', n - 1, 'termination', reason);
 end
 
@@ -1214,7 +1233,7 @@ function rec = trace_skipped(x, reason, dirname, fld, conf)
 % seed skipped in the zone (NaN for the other reasons).
 rec = struct('direction', dirname, 'pos', x, 'dir', NaN(1, 3), 'fa', fld.FAI(x(1), x(2), x(3)), ...
              'h', NaN, 'chord', NaN, 'turn', NaN, 'flip', false, 'drift', 0, 'reanchored', false, ...
-             'kappa', NaN, 's', 0, 'coasted', false, 'guided', false, 'confidence', conf, 'n_steps', 0, 'termination', reason);
+             'kappa', NaN, 's', 0, 'coasted', false, 'guided', false, 'pulled', false, 'confidence', conf, 'n_steps', 0, 'termination', reason);
 end
 
 function seed_points = seeds_from_mask(seed_mask, options, dims)
@@ -1354,7 +1373,7 @@ PK  = pk;
 end
 
 function g = highest_peak_guide_at(X, V, fld)
-% MMF-4sc (mmf.seed_highest_peak, 2026-12-09; advanceFrame 'Guide'): the largest CSD peak a
+% MMF-4s from every seed (mmf.seed_highest_peak, 2026-12-09; advanceFrame 'Guide'): the largest CSD peak a
 % tract with the heading V follows at the rows of X. At each of the eight voxels around the
 % point, of the peaks that count (peak_table) and lie within fld.follow_tol of V (modulo
 % sign), the one with the largest weight (fld.PW) is taken; ties go to the first. These are

@@ -259,14 +259,14 @@ function [tracts, frames, info] = advanceFrame(w, mf, dom, seeds, dir0, h, smax,
 %                 again at the next node of the zone that has one. All this
 %                 until its first trusted node.
 %       'GuideFollowOnly'
-%                 with 'Guide' and 'SeedFollow' (2026-12-09, MMF-4sc): true =
+%                 with 'Guide' and 'SeedFollow' (2026-12-09, MMF-4s from every seed): true =
 %                 only a tract still following from its seed in the zone
 %                 ('SeedFollow', before its first trusted node) takes the
 %                 guide; a tract that has reached trusted data and enters the
 %                 zone again coasts on its buffer as without 'Guide'. Default
 %                 false (every node of the zone takes the guide: MMF-4c).
 %       'SeedFillBuffer'
-%                 with 'SeedFollow' (2026-12-10, MMF-4sc with the buffer
+%                 with 'SeedFollow' (2026-12-10, MMF-4s from every seed, with the buffer
 %                 filled): true = the steps of a tract following from its seed
 %                 in the zone (on the guide, or reading the data) enter the
 %                 buffer; once the buffer holds 'HoldK' connections the follow
@@ -366,6 +366,21 @@ function [tracts, frames, info] = advanceFrame(w, mf, dom, seeds, dir0, h, smax,
 %                 at a guided node.
 %                 Where the guide gives nothing the tract coasts as without
 %                 it, on its buffer. Needs 'Confidence'.
+%       'Pull'    the hold scheme (2026-12-14, Sehun "implement 1 to MMF-4s"):
+%                 a direction of the data, g = pull(X, e1), that corrects the
+%                 coast. At every node of the zone that coasts on its buffer
+%                 (not one that follows 'Guide'), where pull gives a
+%                 direction within 'PullTol' of the carried e_1 (modulo
+%                 sign), e_1 is turned part of the way onto it: onto the
+%                 unit vector along (1 - w) e_1 + w g, w = 'PullWeight', by
+%                 the smallest rotation. The coast keeps the buffer's
+%                 curvature; only the heading is corrected. Such a node is
+%                 marked in info.pulled. Default [] (none).
+%       'PullWeight'
+%                 w in [0, 1] (default 0: no pull; 1 turns e_1 onto g).
+%       'PullTol'
+%                 largest angle, in radians, between e_1 and the pull
+%                 direction at which it pulls (default 0.6).
 %       'GuideTol'
 %                 largest angle, in radians, between the carried e_1 and
 %                 the guide (modulo sign) at which the guide is followed
@@ -472,6 +487,9 @@ function [tracts, frames, info] = advanceFrame(w, mf, dom, seeds, dir0, h, smax,
 %               guided   cell, logical per point: the node lies in the zone
 %                        and its frame was turned onto the guide ('Guide');
 %                        false everywhere without one
+%               pulled   cell, logical per point: the node coasts in the zone
+%                        and its e_1 was pulled toward 'Pull'; false
+%                        everywhere without it
 %               spread   cell, the transverse component sigma = w_12(e_2)
 %                        [+ w_13(e_3)] = div e_1 of the data's connection
 %                        at the points along the direction of travel (the
@@ -531,7 +549,7 @@ holdMin    = 0.2;
 seedFollow = false;          % the hold scheme: a seed in the zone reads the data until its first trusted node ('SeedFollow', 2026-12-08)
 seedBorrow = [];             % 'SeedBorrow' (2026-12-08, scheme 3): heading H and curvature K borrowed from a nearby tract
 seedFill   = false;          % 'SeedFillBuffer' (2026-12-10): follow from a zone seed only until the buffer is full, then coast
-guideFO    = false;          % 'GuideFollowOnly' (2026-12-09, MMF-4sc): the guide only for tracts following from their seed in the zone
+guideFO    = false;          % 'GuideFollowOnly' (2026-12-09, MMF-4s from every seed): the guide only for tracts following from their seed in the zone
 seedHead   = [];             % 'SeedHeading' (2026-12-08): the starting direction of a seed in the zone that follows the guide
 seedGrace  = 0;              % the hold scheme: arc length from the seed over which the data are read whatever the confidence ('SeedGrace', 2026-11-25)
 holdK      = 3;
@@ -544,6 +562,9 @@ holdCurv   = 'hold';
 holdDiv    = 'zero';         % MMF-4s: the divergence term of the march
 guide      = [];             % the hold scheme: a direction of the data to follow in the zone, g = guide(X, e1) ('Guide', 2026-12-03; []: none)
 guideTol   = Inf;            % the hold scheme: largest angle between the carried e_1 and the guide at which it is followed ('GuideTol')
+pull       = [];             % the hold scheme: a direction of the data that corrects the coast ('Pull', 2026-12-14; []: none)
+pullW      = 0;              % 'PullWeight': how far e_1 is turned toward it (0: not at all)
+pullTol    = 0.6;            % 'PullTol': largest angle between e_1 and the pull direction at which it pulls
 if mod(numel(varargin), 2) ~= 0
     error('advanceFrame:badOptions', 'Options must come in name/value pairs.');
 end
@@ -637,6 +658,17 @@ for n = 1:2:numel(varargin)
         case 'guidetol'
             validateattributes(val, {'numeric'}, {'scalar', 'real', 'nonnegative', 'nonnan'}, 'advanceFrame', '''GuideTol''');
             guideTol = double(val);
+        case 'pull'
+            if ~(isempty(val) || isa(val, 'function_handle'))
+                error('advanceFrame:badOptions', '''Pull'' must be a function handle g = pull(X, e1) or [].');
+            end
+            pull = val;
+        case 'pullweight'
+            validateattributes(val, {'numeric'}, {'scalar', 'real', '>=', 0, '<=', 1}, 'advanceFrame', '''PullWeight''');
+            pullW = double(val);
+        case 'pulltol'
+            validateattributes(val, {'numeric'}, {'scalar', 'real', 'nonnegative', 'nonnan'}, 'advanceFrame', '''PullTol''');
+            pullTol = double(val);
         otherwise
             error('advanceFrame:badOptions', 'Unknown option ''%s''.', char(name));
     end
@@ -709,6 +741,10 @@ else
 end
 useHold = ~isempty(evalCL);
 useGuide = ~isempty(guide);                           % 'Guide' (2026-12-03): the tract follows a direction of the data in the zone
+usePull  = ~isempty(pull) && pullW > 0;               % 'Pull' (2026-12-14): the coast is turned part of the way toward a direction of the data
+if usePull && ~useHold
+    error('advanceFrame:badOptions', '''Pull'' belongs to the hold scheme: give ''Confidence'' as well.');
+end
 if useGuide && ~useHold
     error('advanceFrame:badOptions', '''Guide'' belongs to the hold scheme: give ''Confidence'' as well.');
 end
@@ -811,6 +847,7 @@ coast   = zeros(nseed, 1);                  % consecutive steps started in the z
 disag   = false(nseed, 1);                  % hold scheme: the tract coasts on at a trusted node whose data disagree with its heading ('AgreeTol', 2026-12-02)
 guided  = cell(nseed, 1);                   % 'Guide' (2026-12-03): the node lies in the zone and its frame was turned onto the guide
 guidedN = false(nseed, 1);                  % 'Guide': the current node of the tract is guided
+pulled  = cell(nseed, 1);                   % 'Pull' (2026-12-14): the node coasts in the zone and its e_1 was pulled toward the pull direction
 useSH   = ~isempty(seedHead);               % 'SeedHeading' (scheme 1 of MMF-4c): follow rows try the guide first
 % grace   = zeros(nseed, 1);                % steps of coast left beyond the zone's edge ('ExitDelay', obsolete 2026-11-23)
 if useHold
@@ -827,6 +864,7 @@ for k = 1:nseed
     confid{k} = c0(k);
     coasted{k} = useHold && ~(c0(k) >= holdMin) && ~(seedGrace > 0 && isfinite(c0(k))) && ~follow(k);   % no data (NaN) counts as the zone (2026-11-24); the seed is in the grace ('SeedGrace')
     guided{k}  = false;                                 % a seed is never guided: its heading is the caller's
+    pulled{k}  = false;                                 % nor pulled
 end
 if ~isempty(seedHead)                       % 'SeedHeading': a seed in the zone that starts on the guide's direction
     if ~(seedFollow && useGuide)
@@ -986,6 +1024,22 @@ for n = 1:nstep
         guidedN(idx) = gE;
         fo = fo & ~gE;                          % a guided node does not rely on the march: no 'focus' stop there
     end
+    pE = false(numel(idx), 1);                  % 'Pull' (2026-12-14): rows whose coasting end node is pulled toward the pull direction
+    if usePull
+        rowsP = find(zoneE & ~gE & ~(fR & follow(idx)));   % the nodes that coast on the buffer (not guided, not following from their seed)
+        if ~isempty(rowsP)
+            a = reshape(En(rowsP, 1, :), numel(rowsP), spacedim);
+            a = a ./ sqrt(sum(a .^ 2, 2));
+            [g, okp] = guideAt(pull, Xn(rowsP, 1:expdim), a, pullTol);
+            for q = reshape(find(okp), 1, [])
+                d = (1 - pullW) * a(q, :) + pullW * g(q, :);
+                if norm(d) > 1e-12
+                    En(rowsP(q), :, :) = turnOnto(En(rowsP(q), :, :), d);   % e_1 part of the way onto g; the buffer is untouched
+                end
+            end
+            pE(rowsP(okp)) = true;
+        end
+    end
     for q = 1:numel(idx)
         k = idx(q);
         kappa{k}(end+1, 1) = ka(q);                                    %#ok<AGROW>
@@ -1038,6 +1092,7 @@ for n = 1:nstep
                 coasted{k}(end+1, 1) = zoneE(q);                       %#ok<AGROW>
                 confid{k}(end+1, 1)  = cE(q);                          %#ok<AGROW>
                 guided{k}(end+1, 1)  = gE(q);                          %#ok<AGROW>
+                pulled{k}(end+1, 1)  = pE(q);                          %#ok<AGROW>
             end
             X(k, :)    = Xn(q, :);
             E(k, :, :) = En(q, :, :);
@@ -1050,6 +1105,7 @@ for n = 1:nstep
                 coasted{k}(end+1, 1) = zoneE(q);                       %#ok<AGROW>
                 confid{k}(end+1, 1)  = cE(q);                          %#ok<AGROW>
                 guided{k}(end+1, 1)  = gE(q);                          %#ok<AGROW>
+                pulled{k}(end+1, 1)  = pE(q);                          %#ok<AGROW>
             end
             kappa{k}(end+1, 1) = NaN;                                  %#ok<AGROW>
             tau{k}(end+1, 1)   = NaN;                                  %#ok<AGROW>
@@ -1103,6 +1159,7 @@ if ~useHold
     confid  = spread;
     coasted = cellfun(@(P) false(size(P, 1), 1), tracts, 'UniformOutput', false);
     guided  = coasted;
+    pulled  = coasted;
 end
 
 info = struct();
@@ -1126,6 +1183,7 @@ info.coasted    = coasted;
 info.confidence = confid;
 info.held       = held;
 info.guided     = guided;
+info.pulled     = pulled;
 info.spread     = spread;
 % info.hold.exitTol and info.hold.exitDelay: left out since 2026-11-23 ('ExitTol' and 'ExitDelay' obsolete)
 info.hold       = struct('on', useHold, 'holdMin', holdMin, 'holdK', holdK, 'holdCap', holdCap, ...

@@ -1766,8 +1766,8 @@ classdef TestMmfTracker < matlab.unittest.TestCase
             evalc('[T0, meta0] = nim_tractography_mmf(nim, o);');
             tc.verifyFalse(meta0.mmf.seed_peak);
         end
-        function mmf4scFollowsTheLargestPeakFromAZoneSeedOnly(tc)
-            % mmf.seed_highest_peak (MMF-4sc, 2026-12-09): every seed is tracked; a seed in the
+        function mmf4sFollowsTheLargestPeakFromAZoneSeedOnly(tc)
+            % mmf.seed_highest_peak (MMF-4s from every seed, 2026-12-09): every seed is tracked; a seed in the
             % zone starts on the largest CSD peak of its voxel (the peak along the circle; the
             % radial one has 0.8 of its weight) and follows the largest peak within follow_tol
             % until trusted data, so it stays on its circle; a tract from a trusted seed that
@@ -1800,11 +1800,60 @@ classdef TestMmfTracker < matlab.unittest.TestCase
             for dd = {'forward', 'backward'}
                 tc.verifyFalse(any(meta.trace(1).(dd{1}).guided), ['the trusted seed never follows a peak (' dd{1} ')']);
             end
-            o.mmf_follow = 'csd_peaks';
-            tc.verifyError(@() nim_tractography_mmf(nim, o), 'mmf:follow', 'not with MMF-4c');
+            o.mmf_follow = 'csd_peaks';                                  % MMF-4c keeps its own seeds: the option is ignored there
+            evalc('[~, mc] = nim_tractography_mmf(nim, o);');
+            tc.verifyFalse(mc.mmf.seed_highest_peak, 'ignored with MMF-4c');
+            o.mmf_follow = 'none';                                       % without CSD peaks: the seeds in trusted data only, with a warning
+            nn = rmfield(nim, 'peaks');
+            tc.verifyWarning(@() nim_tractography_mmf(nn, o), 'mmf:noCsdSeeds');
+            ws = warning('off', 'mmf:noCsdSeeds'); evalc('[Tn, mn] = nim_tractography_mmf(nn, o);'); warning(ws);
+            tc.verifyFalse(mn.mmf.seed_highest_peak, 'off without the CSD peaks');
+            tc.verifyNumElements(Tn, 1, 'only the trusted seed is tracked without the CSD peaks');
         end
-        function mmf4scFillsTheBufferThenCoasts(tc)
-            % mmf.seed_fill_buffer (MMF-4sc as redefined 2026-12-10): a seed in the zone follows the
+        function theCoastIsPulledTowardTheNearestCsdPeak(tc)
+            % mmf.coast_pull (2026-12-14; advanceFrame 'Pull'): a node that coasts on its
+            % buffer turns its heading part of the way toward the CSD peak nearest it, within
+            % follow_tol; the buffer is untouched. On the circle with a degenerate sector whose
+            % peak along the circle is turned by 20 degrees (0.35 rad), the plain coast crosses
+            % the sector on its buffer, along the circle; with the pull it leans toward the
+            % turned peak and leaves the circle further. Only coasting nodes are pulled.
+            [nim, r, phi] = tc.spiralNim(pi/2);
+            sector = phi > deg2rad(60) & phi < deg2rad(80);
+            dims = size(nim.FA); dx = r .* cos(phi); dy = r .* sin(phi);
+            along  = cat(4, -dy ./ r, dx ./ r, zeros(dims));
+            radial = cat(4, dx ./ r, dy ./ r, zeros(dims));
+            c = cosd(20); s = sind(20); turned = along; in3 = repmat(sector, [1 1 1 3]);
+            tw = cat(4, c * along(:, :, :, 1) - s * along(:, :, :, 2), s * along(:, :, :, 1) + c * along(:, :, :, 2), zeros(dims));
+            turned(in3) = tw(in3);
+            nim = tc.withPeaks(tc.degenerate(nim, sector), turned, radial, sector, 0.8);
+            seed = false(dims); seed(round(tc.C + 15), round(tc.C), 5) = true;    % phi = 0: trusted; its tract runs into the sector
+            o = tc.holdOpts('march'); o.seed_mask = seed; o.trace = true; o.trace_max = 0;
+            o.mmf_confidence = 'cl';
+            evalc('[T0, m0] = nim_tractography_mmf(nim, o);');
+            tc.verifyEqual(m0.mmf.coast_pull, 0, 'the tracker alone does not pull');
+            tc.verifyEqual(m0.mmf.pulled_fraction, 0);
+            o.mmf_coast_pull = 0.5;
+            evalc('[T1, m1] = nim_tractography_mmf(nim, o);');
+            evalc('nim_check_tracker_output(T1, m1);');
+            tc.verifyEqual(m1.mmf.coast_pull, 0.5);
+            tc.verifyGreaterThan(m1.mmf.pulled_fraction, 0, 'some coasting nodes are pulled');
+            for dd = {'forward', 'backward'}
+                f = m1.trace(1).(dd{1});
+                tc.verifyFalse(any(f.pulled & ~f.coasted), ['only coasting nodes are pulled (' dd{1} ')']);
+                tc.verifyFalse(any(f.pulled & f.guided), ['a pulled node is not guided (' dd{1} ')']);
+            end
+            [e0, ~, c0] = tc.coastOf(T0, m0); [e1, ~, c1] = tc.coastOf(T1, m1);
+            tc.assertGreaterThan(c0, 10, 'the tract coasts through the sector');
+            tc.verifyGreaterThan(e1, e0 + 0.05, 'the pull leans the coast toward the turned peak');
+            o.mmf_follow = 'csd_peaks';                                  % MMF-4c follows the peak already: no pull
+            evalc('[~, m2] = nim_tractography_mmf(nim, o);');
+            tc.verifyEqual(m2.mmf.coast_pull, 0);
+            o.mmf_follow = 'none';                                       % without CSD peaks: no pull, with a warning
+            nn = rmfield(nim, 'peaks');
+            tc.verifyWarning(@() nim_tractography_mmf(nn, o), 'mmf:noCsdPull');
+        end
+        function mmf4sFillsTheBufferThenCoasts(tc)
+            % mmf.seed_fill_buffer (2026-12-10, part of MMF-4s since 2026-12-14): a seed in the zone follows the
             % largest CSD peak only until its buffer holds hold_k connections (the followed steps
             % enter it); the tract then coasts on that buffer until trusted data. On the circle the
             % buffer carries the curvature of the circle, so the coast stays near it.
@@ -1880,6 +1929,9 @@ classdef TestMmfTracker < matlab.unittest.TestCase
             tc.verifyEqual(d.mmf_hold_k, 18);
             tc.verifyEqual(d.mmf_agree_tol, 0.6);
             tc.verifyEqual(d.mmf_follow, 'none');
+            tc.verifyTrue(d.mmf_seed_highest_peak, 'since 2026-12-14 MMF-4s tracks every seed');
+            tc.verifyTrue(d.mmf_seed_fill_buffer, 'a zone seed follows the largest peak until the buffer is full');
+            tc.verifyEqual(d.mmf_coast_pull, 0.25, 'the coast is pulled toward the CSD peak near its heading');
             evalc('m = nim_config_to_options(load_config_yaml(fullfile(cfgdir, ''mmf_dti_march.yml'')));');
             for f = {'mmf_hold', 'mmf_reanchor_tol', 'mmf_confidence', 'mmf_peak_ratio', 'mmf_hold_k', 'mmf_agree_tol', 'mmf_follow'}
                 tc.verifyEqual(d.(f{1}), m.(f{1}), f{1});
@@ -1916,10 +1968,14 @@ classdef TestMmfTracker < matlab.unittest.TestCase
                     tc.verifyEqual(p.mmf_agree_tol, 0.6);
                     tc.verifyEqual(p.mmf_confidence, 'cl_csd');
                     tc.verifyEqual(p.mmf_peak_ratio, 0.5);
+                    tc.verifyTrue(p.mmf_seed_highest_peak);              % every seed since 2026-12-14, which the fixtures pin to false
                 end
                 p.mmf_hold = 'none'; p.mmf_reanchor_tol = base.mmf_reanchor_tol; p.angle_thresh = base.angle_thresh;
                 p.mmf_hold_k = base.mmf_hold_k; p.mmf_agree_tol = base.mmf_agree_tol;
                 p.mmf_confidence = base.mmf_confidence; p.mmf_peak_ratio = base.mmf_peak_ratio;
+                p.mmf_seed_highest_peak = base.mmf_seed_highest_peak;
+                p.mmf_seed_fill_buffer = base.mmf_seed_fill_buffer;
+                p.mmf_coast_pull = base.mmf_coast_pull;
                 tc.verifyEqual(p, base);
             end
         end

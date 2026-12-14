@@ -234,10 +234,20 @@ MMF-4c, and compares them on the seeds that both zones trust (MMF-4s and MMF-4c 
 only the seeds in trusted data). The schema default of `mmf.follow` stays `none`. On
 brain data MMF-4c is `mmf_dti_mmf4c.yml`.
 
-`fibercup_mmf4sc.yml` (a trial, 2026-12-09) is `fibercup_mmf4s.yml` with
-`mmf.seed_highest_peak: true`, MMF-4sc: every seed is tracked, and a seed in the zone
-follows the largest CSD peak (within `mmf.follow_tol` of its heading) until trusted data,
-where MMF-4s takes over. Off by default.
+MMF-4s tracks every seed (`mmf.seed_highest_peak` and `mmf.seed_fill_buffer`, both on by
+default since 2026-12-14): a seed in the zone follows the largest CSD peak (within
+`mmf.follow_tol` of its heading) until its buffer holds `mmf.hold_k` connections, then
+propagates on the buffer's curvature until trusted data, where the usual MMF-4s takes over.
+A seed in trusted data is tracked as before. `--set mmf.seed_highest_peak=false` gives the
+MMF-4s of before 2026-12-14 (seeds in trusted data only); `--set mmf.seed_fill_buffer=false`
+the version of 2026-12-09 (follow the peak all the way to trusted data). Ignored with
+`mmf.follow: csd_peaks` (MMF-4c); without CSD peaks only the trusted seeds are tracked.
+
+Since 2026-12-14 the coast of MMF-4s is also pulled toward the CSD peaks
+(`mmf.coast_pull`, default 0.25): at a node that coasts on its buffer, where a CSD peak lies
+within `mmf.follow_tol` (0.6 rad) of the heading, the heading turns a quarter of the way
+toward the peak nearest it per voxel of arc; the buffer's curvature is kept. `0` gives the
+plain coast. MMF-4c (`follow: csd_peaks`) is not affected.
 
 ### Dataset configs — `<dataset>[_variant].yml`  (for `run_hinec.sh`)
 
