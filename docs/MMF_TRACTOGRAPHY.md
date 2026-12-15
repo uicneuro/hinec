@@ -503,6 +503,35 @@ data's, turns the ring with it. The derivation and the checks on analytic fields
 are in the suite (`doc/MMFtractography_notes.tex`, section on the hold scheme;
 `testadvanceFrame` section 11).
 
+### MMF-4s since 2026-12-14: every seed, the buffer filled from the CSD peak, the coast pulled
+
+Sehun, 2026-12-15: "Let's MMF-4s new as the default MMF-4s. No other MMF-4s." MMF-4s is
+this scheme alone (schema defaults since PR #19):
+
+- **every seed is tracked** (`mmf.seed_highest_peak: true`). A seed in trusted data is
+  tracked as above. A seed in the zone starts on the largest CSD peak of its voxel and
+  follows the largest peak within `mmf.follow_tol` (0.6 rad) of its heading until its
+  buffer holds `hold_k` (18) connections (`mmf.seed_fill_buffer: true`); it then
+  propagates on the buffer's curvature, like any coast, until trusted data;
+- **the coast is pulled toward the CSD peaks** (`mmf.coast_pull: 0.25`): at every node
+  that coasts on its buffer, where a CSD peak lies within `mmf.follow_tol` of the
+  heading, the heading turns toward the peak nearest it by 25% per voxel of arc
+  (`1 - 0.75^h` per step); the buffer's curvature is kept.
+
+Results (2026-12-14, HINEC 835af67). FiberCup, all 99 396 seeds, `fibercup_score.py`:
+
+| scheme | valid | invalid | VC % | IC % | NC % | overall |
+|---|--:|--:|--:|--:|--:|--:|
+| RK4 (cut at the mask) | 12 249 | 19 255 | 12.3 | 19.4 | 68.3 | 1.13 |
+| MMF-4a | 11 629 | 19 166 | 11.7 | 19.3 | 69.0 | 1.14 |
+| MMF-4s | 11 196 | 3 121 | 11.3 | 3.1 | 85.6 | 1.23 |
+
+ISMRM2015, 74 856 seeds: F1 (Renauld et al. 2023 scorer) RK4 41.7, MMF-4a 48.2, MMF-4s
+48.9; F1 (the original 2015 scorer) 43.5, 51.3, 52.7.
+
+`mmf.seed_highest_peak: false`, `mmf.seed_fill_buffer: false` and `mmf.coast_pull: 0`
+remain as switches for the variants tried on the way; they are not MMF-4s.
+
 ## What is not supported
 
 - `field: csd`. The connection handles of `advanceFrame` are functions of

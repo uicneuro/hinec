@@ -229,12 +229,12 @@ mmf.follow=csd_peaks`:
 python3 scripts/fibercup_score.py <run dir>
 ```
 
-A test of this phantom runs the four schemes side by side, RK4, MMF-4a, MMF-4s and
-MMF-4c, and compares them on the seeds that both zones trust (MMF-4s and MMF-4c track
-only the seeds in trusted data). The schema default of `mmf.follow` stays `none`. On
+A test of this phantom runs RK4, MMF-4a and MMF-4s side by side on every seed
+(since 2026-12-14 MMF-4s tracks every seed; MMF-4c, out of the current paper, tracks only
+the seeds in trusted data). The schema default of `mmf.follow` stays `none`. On
 brain data MMF-4c is `mmf_dti_mmf4c.yml`.
 
-MMF-4s tracks every seed (`mmf.seed_highest_peak` and `mmf.seed_fill_buffer`, both on by
+MMF-4s (the only MMF-4s since 2026-12-15) tracks every seed (`mmf.seed_highest_peak` and `mmf.seed_fill_buffer`, both on by
 default since 2026-12-14): a seed in the zone follows the largest CSD peak (within
 `mmf.follow_tol` of its heading) until its buffer holds `mmf.hold_k` connections, then
 propagates on the buffer's curvature until trusted data, where the usual MMF-4s takes over.

@@ -1,5 +1,13 @@
 # YAML Configuration Changelog
 
+## 2026-12-15 - MMF-4s is the scheme of 2026-12-14 only
+
+- Sehun, 2026-12-15: "Let's MMF-4s new as the default MMF-4s. No other MMF-4s." No key
+  changes: the defaults of 2026-12-14 (`seed_highest_peak`, `seed_fill_buffer`,
+  `coast_pull` 0.25) are MMF-4s. The switches that turn them off stay, as variants that
+  are no longer called MMF-4s. FiberCup results of 2026-12-14 in `config/fibercup_mmf4s.yml`
+  and `docs/MMF_TRACTOGRAPHY.md`.
+
 ## 2026-12-14 - `mmf.coast_pull`: the coast of MMF-4s pulled toward the CSD peaks (default 0.25)
 
 - Sehun, 2026-12-14: "Let's implement 1 to MMF-4s." (option 1 against tracts that leave
