@@ -157,6 +157,17 @@ function [tracks, meta] = nim_tractography_mmf(nim, options)
 % in a voxel without a peak CL decides, and for a dataset without CSD peaks at
 % all the tracker takes mmf.confidence cl and says so (warning mmf:noCsd;
 % meta.mmf.confidence is then 'cl' and meta.mmf.confidence_asked 'cl_csd').
+% With mmf.confidence cp (2026-12-16, a trial, off by default) the zone is where
+% the tensor is planar: the confidence is 0 in a voxel whose planar shape
+% CP = (lambda_2 - lambda_3)/lambda_1 (Westin) is above mmf.cp_thresh (default
+% 0.04) and 1 elsewhere, interpolated and eroded like the others. The tensor of
+% two bundles that cross is a pancake (CP high), that of a single bundle of low
+% anisotropy is not, which CL cannot tell apart. The CSD is not read for the
+% zone; nim_field still provisions the peaks for the zone seeds and the pull of
+% MMF-4s (mmf.seed_highest_peak, mmf.coast_pull).
+% With mmf.zone_min_cluster > 0 (2026-12-16, a trial, default 0 = off) the zone
+% voxels of any confidence are split into clusters of face neighbours (within
+% each plane with tractography.planar) and a cluster of fewer voxels is trusted.
 % The confidence is NaN outside tissue, which advanceFrame takes for no data and,
 % since 2026-11-24, counts as the zone: the tract crosses a slab of non-tissue on
 % its buffer (see TERMINATION; from 2026-11-16 it crossed it straight, and before
@@ -271,9 +282,15 @@ function [tracks, meta] = nim_tractography_mmf(nim, options)
 %                      mmf_peak_ratio (with cl_csd and csd_peaks: a peak counts
 %                      when its weight is at least this fraction of the largest;
 %                      default 0.5 since 2026-12-09, 0 = every peak);
+%                      'cp' (2026-12-16): 0 where the planar shape
+%                      CP = (lambda_2 - lambda_3)/lambda_1 of the tensor is above
+%                      mmf_cp_thresh (default 0.04), 1 elsewhere;
 %                      'map' (2026-11-27): the volume in mmf_confidence_file
 %                      (NIfTI, or MAT with a variable 'confidence'), on the
 %                      dataset grid, e.g. 1 = trusted, 0 = a known crossing
+%   mmf_zone_min_cluster  with mmf_hold: zone clusters (face neighbours, within
+%                      each plane with planar) of fewer voxels are trusted
+%                      (2026-12-16; default 0 = off)
 %   mmf_seed_highest_peak  with mmf_hold and mmf_follow none, true = MMF-4s from every seed
 %                      (2026-12-09): every seed is tracked; a seed in trusted data
 %                      is tracked by the scheme as usual; a seed in the zone starts
@@ -412,8 +429,8 @@ seed_trusted = logical(o('mmf_seed_trusted', true));   % the schema default (tra
 mask_stop    = logical(o('mmf_mask_stop', true));       % the schema default (tractography.mmf.mask_stop, 2026-11-27)
 fa_stop      = logical(o('mmf_fa_stop', true));         % the schema default (tractography.mmf.fa_stop, 2026-12-01)
 confidence   = lower(char(string(o('mmf_confidence', 'cl_csd'))));   % the schema default (tractography.mmf.confidence, 2026-11-27; cl_csd since 2026-12-09, cl from 2026-12-04)
-if ~any(strcmp(confidence, {'cl', 'csd_peaks', 'cl_csd', 'map'}))
-    error('mmf:confidence', 'nim_tractography_mmf: mmf.confidence must be cl, csd_peaks, cl_csd or map, not ''%s''.', confidence);
+if ~any(strcmp(confidence, {'cl', 'csd_peaks', 'cl_csd', 'cp', 'map'}))
+    error('mmf:confidence', 'nim_tractography_mmf: mmf.confidence must be cl, csd_peaks, cl_csd, cp or map, not ''%s''.', confidence);
 end
 confidence_file = char(string(o('mmf_confidence_file', '')));   % with mmf.confidence map (2026-11-27)
 if use_hold && strcmp(confidence, 'map') && isempty(confidence_file)
@@ -423,6 +440,11 @@ peak_ratio   = o('mmf_peak_ratio', 0.5);                 % the schema default (t
 if ~(isnumeric(peak_ratio) && isscalar(peak_ratio) && isreal(peak_ratio) && peak_ratio >= 0 && peak_ratio <= 1)
     error('mmf:confidence', 'nim_tractography_mmf: tractography.mmf.peak_ratio must be a number in [0, 1].');
 end
+cp_thresh    = o('mmf_cp_thresh', 0.04);                 % the schema default (tractography.mmf.cp_thresh, 2026-12-16): with mmf.confidence cp the zone is where the planar shape CP is above it
+if ~(isnumeric(cp_thresh) && isscalar(cp_thresh) && isreal(cp_thresh) && cp_thresh >= 0 && cp_thresh <= 1)
+    error('mmf:confidence', 'nim_tractography_mmf: tractography.mmf.cp_thresh must be a number in [0, 1].');
+end
+cp_thresh = double(cp_thresh);
 confidence_asked = confidence;
 has_peaks = isfield(nim, 'npeaks') && ~isempty(nim.npeaks) && isfield(nim, 'peak_w');
 if use_hold && strcmp(confidence, 'cl_csd') && ~has_peaks
@@ -482,6 +504,10 @@ coast_pull = double(o('mmf_coast_pull', 0));            % 2026-12-14 (Sehun "imp
 if ~(isscalar(coast_pull) && coast_pull >= 0 && coast_pull <= 1)
     error('mmf:hold', 'nim_tractography_mmf: mmf.coast_pull must lie in [0, 1].');
 end
+zone_min_cluster = double(o('mmf_zone_min_cluster', 0));   % 2026-12-16 (Sehun "Give a try for 1"): zone clusters of fewer voxels are trusted; 0 = off (the default)
+if ~(isnumeric(zone_min_cluster) && isscalar(zone_min_cluster) && isreal(zone_min_cluster) && zone_min_cluster >= 0)
+    error('mmf:zoneMinCluster', 'nim_tractography_mmf: tractography.mmf.zone_min_cluster must be a number >= 0.');
+end
 if ~use_hold || use_follow, coast_pull = 0; end     % MMF-4c follows the peak in the zone already; MMF-4a has no coast
 if coast_pull > 0 && ~has_pk
     warning('mmf:noCsdPull', 'nim_tractography_mmf: mmf.coast_pull needs the CSD peaks; without them the coast is not pulled.');
@@ -526,6 +552,7 @@ end
 % 'upsample' does to the field. NaN where there is no data: a tensor that was not fitted (eval
 % [0 0 0] at the mask edge), a voxel outside the mask or below the FA floor, whose tensor the
 % tract never reads.
+n_cleaned = 0;
 CLI = []; TSI = []; CLI2 = []; TSI2 = []; probes = zeros(0, 3); PK = []; PW = [];
 if use_hold
     L  = sort(double(nim.eval), 4, 'descend');
@@ -539,6 +566,8 @@ if use_hold
     elseif strcmp(confidence, 'cl_csd')            % mmf.confidence cl_csd (2026-12-09): both, each read as alone; see confidence_at
         CL  = (L(:, :, :, 1) - L(:, :, :, 2)) ./ L(:, :, :, 1);
         CL2 = csd_peak_confidence(nim, peak_ratio);
+    elseif strcmp(confidence, 'cp')                % mmf.confidence cp (2026-12-16): 1 where the planar shape CP = (lambda_2 - lambda_3)/lambda_1 is at most cp_thresh, 0 above it
+        CL = double(~((L(:, :, :, 2) - L(:, :, :, 3)) ./ L(:, :, :, 1) > cp_thresh));
     elseif strcmp(confidence, 'map')               % mmf.confidence map (2026-11-27): a given volume, e.g. an oracle crossing map
         CL = map_confidence(confidence_file, dims);
     else                                           % mmf.confidence cl: the tensor alone (also cl_csd without CSD peaks)
@@ -546,6 +575,18 @@ if use_hold
     end
     nodata = ~(L(:, :, :, 1) > 0) | ~prop | ~(double(nim.FA) >= termination_fa);
     CL(nodata) = NaN;
+    if zone_min_cluster > 0
+        % mmf.zone_min_cluster (2026-12-16): the zone of the voxels (the larger confidence below
+        % hold_min, as below) split into clusters of face neighbours, within each plane with
+        % tractography.planar; a cluster of fewer than zone_min_cluster voxels is made trusted
+        % (confidence 1 in every confidence read), so isolated zone voxels along single bundles
+        % stop the tract from coasting while the solid crossings stay.
+        Cv = CL; if strcmp(confidence, 'cl_csd'), CL2(nodata) = NaN; Cv = max(CL, CL2); end
+        small = small_zone_clusters(~nodata & Cv < hold_min, zone_min_cluster, normal);
+        CL(small) = 1; if strcmp(confidence, 'cl_csd'), CL2(small) = 1; end
+        n_cleaned = nnz(small);
+        clear Cv small
+    end
     Ct = CL; Ct(isnan(CL)) = 0;                                     % interpolated over the tissue only: see confidence_at
     CLI = griddedInterpolant({1:dims(1), 1:dims(2), 1:dims(3)}, Ct, 'linear', 'none');
     TSI = griddedInterpolant({1:dims(1), 1:dims(2), 1:dims(3)}, double(~isnan(CL)), 'linear', 'none');
@@ -676,7 +717,7 @@ if use_hold
     end
     fprintf('MMF: %s through degenerate data, %s below %.3g (%.1f%% of the tissue voxels) eroded by %.3g voxel, from %d trusted nodes, %s, %s\n', ...
         ifelse(strcmp(hold_mode, 'hold'), 'MMF-4h holds the connection', 'MMF-4s marches the connection'), ...
-        ifelse(strcmp(confidence, 'csd_peaks'), sprintf('confidence csd_peaks (1 for one CSD peak, peak_ratio %g)', peak_ratio), ifelse(strcmp(confidence, 'cl_csd'), sprintf('confidence cl_csd (the zone is the overlap of the zones of CL and of the CSD peaks, peak_ratio %g)', peak_ratio), ifelse(strcmp(confidence, 'map'), sprintf('confidence map %s', confidence_file), ifelse(strcmp(confidence_asked, 'cl_csd'), 'CL (mmf.confidence cl_csd without CSD peaks: the zone of CL alone)', 'CL')))), hold_min, 100 * zone_fraction, hold_guard, hold_k, ...
+        ifelse(strcmp(confidence, 'csd_peaks'), sprintf('confidence csd_peaks (1 for one CSD peak, peak_ratio %g)', peak_ratio), ifelse(strcmp(confidence, 'cl_csd'), sprintf('confidence cl_csd (the zone is the overlap of the zones of CL and of the CSD peaks, peak_ratio %g)', peak_ratio), ifelse(strcmp(confidence, 'cp'), sprintf('confidence cp (0 where the planar shape CP = (l2 - l3)/l1 of the tensor is above cp_thresh %g, 1 elsewhere)', cp_thresh), ifelse(strcmp(confidence, 'map'), sprintf('confidence map %s', confidence_file), ifelse(strcmp(confidence_asked, 'cl_csd'), 'CL (mmf.confidence cl_csd without CSD peaks: the zone of CL alone)', 'CL'))))), hold_min, 100 * zone_fraction, hold_guard, hold_k, ...
         ifelse(isfinite(coast_max), sprintf('at most %.3g voxels of arc', coast_max), 'no cap of the coast'), ...
         ifelse(seed_grace > 0, sprintf('no exit test, the data read for %.3g voxel from every seed (seed_grace)', seed_grace), 'no exit test'));
     if seed_highest
@@ -912,8 +953,8 @@ meta.n_seeds     = n_seeds;
 % meta.mmf.exit_tol and exit_delay: left out since 2026-11-23 (mmf.exit_tol and mmf.exit_delay obsolete)
 meta.mmf = struct('order', order, 'mode', mode, 'reanchor_tol', rtol, 'twist', 'zero', 'planar', plane, ...
                   'max_turn_rad', ifelse(angle_off, Inf, maxTurn), 'gradient_delta', delta, 'connection', conn, 'kernel', kernel, ...
-                  'hold', hold_mode, 'hold_min', hold_min, 'hold_k', hold_k, 'hold_guard', hold_guard, 'zone_fraction', zone_fraction, ...
-                  'coast_max', coast_max, 'agree_tol', ifelse(use_hold, agree_tol, Inf), 'coasted_on_fraction', n_on / max(n_st, 1), 'follow', ifelse(use_hold, follow, 'none'), 'follow_tol', follow_tol, 'guided_fraction', n_gu / max(n_st, 1), 'seed_trusted', seed_trusted, 'seed_follow', use_hold && seed_follow, 'seed_peak', seed_peak, 'seed_borrow', seed_borrow, 'seed_highest_peak', seed_highest, 'seed_fill_buffer', seed_fill, 'coast_pull', coast_pull, 'pulled_fraction', n_pu / max(n_st, 1), 'seed_grace', ifelse(use_hold, seed_grace, 0), 'mask_stop', mask_stop, 'fa_stop', fa_stop, 'confidence', ifelse(use_hold, confidence, 'none'), 'confidence_asked', ifelse(use_hold, confidence_asked, 'none'), 'peak_ratio', peak_ratio, 'confidence_file', ifelse(use_hold && strcmp(confidence, 'map'), confidence_file, ''), ...
+                  'hold', hold_mode, 'hold_min', hold_min, 'hold_k', hold_k, 'hold_guard', hold_guard, 'zone_fraction', zone_fraction, 'zone_min_cluster', zone_min_cluster, 'zone_cleaned_voxels', n_cleaned, ...
+                  'coast_max', coast_max, 'agree_tol', ifelse(use_hold, agree_tol, Inf), 'coasted_on_fraction', n_on / max(n_st, 1), 'follow', ifelse(use_hold, follow, 'none'), 'follow_tol', follow_tol, 'guided_fraction', n_gu / max(n_st, 1), 'seed_trusted', seed_trusted, 'seed_follow', use_hold && seed_follow, 'seed_peak', seed_peak, 'seed_borrow', seed_borrow, 'seed_highest_peak', seed_highest, 'seed_fill_buffer', seed_fill, 'coast_pull', coast_pull, 'pulled_fraction', n_pu / max(n_st, 1), 'seed_grace', ifelse(use_hold, seed_grace, 0), 'mask_stop', mask_stop, 'fa_stop', fa_stop, 'confidence', ifelse(use_hold, confidence, 'none'), 'confidence_asked', ifelse(use_hold, confidence_asked, 'none'), 'peak_ratio', peak_ratio, 'cp_thresh', cp_thresh, 'confidence_file', ifelse(use_hold && strcmp(confidence, 'map'), confidence_file, ''), ...
                   'reanchored_fraction', n_re / max(n_st, 1), 'coasted_fraction', n_co / max(n_st, 1), 'seeds_alive', nnz(alive_seed), ...
                   'seeds_skipped', struct('reason', {reshape(names(has), [], 1)}, 'count', {skipped_cnt(has)}));
 tt = term(alive_seed, :); tt = tt(:); tt = tt(~cellfun(@isempty, tt));
@@ -1462,4 +1503,29 @@ good = wuse > 0 & wuse >= 0.5 * wall & na > 1e-6;
 gi   = NaN(size(x));
 gi(good, :) = acc(good, :) ./ na(good, 1);
 g(ok, :) = gi;
+end
+
+function small = small_zone_clusters(Z, m, normal)
+% The voxels of Z in clusters of fewer than m voxels; neighbours share a face, and with a
+% plane (normal: the voxel axis along its normal) only within that plane. Flood fill, no
+% toolbox.
+dims = size(Z); if numel(dims) < 3, dims(3) = 1; end
+off = [eye(3); -eye(3)];
+if ~isempty(normal), off(abs(off(:, normal)) > 0, :) = []; end
+lab = zeros(dims); small = false(dims); nl = 0;
+idx = find(Z);
+for s0 = idx(:)'
+    if lab(s0), continue; end
+    nl = nl + 1; lab(s0) = nl; q = s0; h = 1;
+    while h <= numel(q)
+        [i, j, k] = ind2sub(dims, q(h)); h = h + 1;
+        for r = 1:size(off, 1)
+            p = [i j k] + off(r, :);
+            if any(p < 1) || any(p > dims), continue; end
+            t = sub2ind(dims, p(1), p(2), p(3));
+            if Z(t) && ~lab(t), lab(t) = nl; q(end + 1) = t; end %#ok<AGROW>
+        end
+    end
+    if numel(q) < m, small(q) = true; end
+end
 end
