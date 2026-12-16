@@ -532,6 +532,56 @@ ISMRM2015, 74 856 seeds: F1 (Renauld et al. 2023 scorer) RK4 41.7, MMF-4a 48.2, 
 `mmf.seed_highest_peak: false`, `mmf.seed_fill_buffer: false` and `mmf.coast_pull: 0`
 remain as switches for the variants tried on the way; they are not MMF-4s.
 
+#### Where MMF-4s ends without a connection (FiberCup, 2026-12-15)
+
+Sehun: "Classify the cases of NC by MMF-4s scheme." Each of the 85 077 NC tracts of the
+run above was sorted by its short ends (an end in no end region; 109 748 in all), read
+from the geometry (the tracker does not store why a tract stopped), first match wins.
+Short ends per 100 seeds, same seeds:
+
+| class of the short end | RK4 | MMF-4a | MMF-4s |
+|---|--:|--:|--:|
+| dies within 3 voxels of a zone seed | 11.7 | 10.4 | 12.0 |
+| misses an end region by 1.5 voxels or less | 3.0 | 4.0 | 8.0 |
+| hits the side wall in or right after untrusted data | 23.9 | 26.7 | 43.6 |
+| stops (FA floor or focus) in or right after untrusted data | 11.4 | 4.7 | 13.4 |
+| hits the side wall in trusted data | 28.0 | 31.6 | 28.9 |
+| stops in trusted data | 2.2 | 1.8 | 1.9 |
+| no step | 2.1 | 2.4 | 2.7 |
+
+The NC that MMF-4s adds over RK4 is almost all one class: the tract hits the side wall
+while it coasts through untrusted data or just after it. 59% of those ends still lie in
+the seed's own bundle (the coast slid off a bend), 41% in a crossing bundle. Following
+the peak from a zone seed is not the cause (12.0 against RK4's 11.7).
+
+#### The second-peak ratio: 0.5 stays (2026-12-15/16)
+
+A stricter `mmf.peak_ratio` shrinks the zone, tried as a cure for that NC (FiberCup and
+ISMRM2015, MMF-4s otherwise as above). Zone on FiberCup (2 047 tissue voxels; 185 voxels
+of true crossings):
+
+| peak_ratio | zone | true crossings in the zone |
+|---|--:|--:|
+| 0.5 | 1 037 (50.7%) | 124 (67%) |
+| 0.6 | 862 (42.1%) | 103 (56%) |
+| 0.7 | 669 (32.7%) | 82 (44%) |
+| 0.8 | 455 (22.2%) | 61 (33%) |
+
+About 12% of the zone is true crossing at every ratio: a higher ratio drops crossings as
+fast as everything else.
+
+| peak_ratio | FiberCup valid | invalid | NC % | overall | ISMRM2015 F1 (2015 scorer) | F1 (Renauld) |
+|---|--:|--:|--:|--:|--:|--:|
+| 0.5 | 11 196 | 3 121 | 85.6 | 1.233 | 52.7 | 48.9 |
+| 0.6 | 10 322 | 4 888 | 84.7 | 1.234 | 52.9 | 48.7 |
+| 0.7 | 9 320 | 9 007 | 81.6 | 1.223 | 53.2 | 49.7 |
+| 0.8 | 10 970 | 11 273 | 77.6 | 1.186 | 52.0 | 48.7 |
+
+On FiberCup the NC that goes away becomes IC: once the lower X leaves the zone its
+tracts turn there (bundle 2 valid 1 007 at 0.5, 55 at 0.8). On ISMRM2015 the change is
+small (NC 1.9% to 1.3%, IC 42.4% to 44.8%). Sehun, 2026-12-16: "Yes, let's keep 0.5 for
+all schemes." The default stays 0.5.
+
 ## What is not supported
 
 - `field: csd`. The connection handles of `advanceFrame` are functions of

@@ -1,5 +1,11 @@
 # YAML Configuration Changelog
 
+## 2026-12-16 - `mmf.peak_ratio` stays 0.5 (tested 0.6, 0.7, 0.8)
+
+- Sehun, 2026-12-16: "Yes, let's keep 0.5 for all schemes." No key changes. A stricter
+  second-peak ratio shrinks the zone but turns FiberCup NC into IC (lower X); results in
+  `docs/MMF_TRACTOGRAPHY.md`.
+
 ## 2026-12-15 - MMF-4s is the scheme of 2026-12-14 only
 
 - Sehun, 2026-12-15: "Let's MMF-4s new as the default MMF-4s. No other MMF-4s." No key
