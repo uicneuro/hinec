@@ -169,6 +169,7 @@ function options = nim_config_to_options(config)
     options.mmf_fa_stop        = t.mmf.fa_stop;
     options.mmf_confidence     = t.mmf.confidence;
     options.mmf_peak_ratio     = t.mmf.peak_ratio;
+    options.mmf_cp_thresh      = t.mmf.cp_thresh;
     options.mmf_confidence_file = t.mmf.confidence_file;
 
     % --- stitching ----------------------------------------------------------

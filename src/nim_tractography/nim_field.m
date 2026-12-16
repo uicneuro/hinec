@@ -34,6 +34,13 @@ function nim = nim_field(nim, options, nim_path)
 %   is missing or invalid, stay errors. An options struct without
 %   mmf_confidence asks for no peaks (the config pipeline always carries the
 %   schema default).
+%   With tractography.mmf.confidence cp (2026-12-16; the zone from the planar
+%   shape of the tensor) the zone reads no CSD, but MMF-4s still starts its
+%   zone seeds on the CSD peaks and pulls its coast toward them
+%   (mmf.seed_highest_peak, mmf.coast_pull): the peaks are provisioned for those
+%   where either is on, and as with cl_csd a dataset whose peaks cannot be had
+%   is not refused (the tracker then tracks the seeds in trusted data only,
+%   without the pull: its warnings mmf:noCsdSeeds and mmf:noCsdPull).
 %
 %   TRACKING IN A PLANE (tractography.planar xy | xz | yz, 2026-12-01; field dti):
 %   the principal eigenvector of every voxel loses its component along the
@@ -92,13 +99,39 @@ hold = lower(char(string(getfield_default(options, 'mmf_hold', 'march'))));
 foll = lower(char(string(getfield_default(options, 'mmf_follow', 'none'))));   % mmf.follow csd_peaks (2026-12-03) reads the peaks themselves
 need_conf = any(strcmp(conf, {'csd_peaks', 'cl_csd'})) && ~(isfield(nim, 'npeaks') && ~isempty(nim.npeaks));
 need_foll = strcmp(foll, 'csd_peaks') && ~(isfield(nim, 'peaks') && ~isempty(nim.peaks) && isfield(nim, 'npeaks') && ~isempty(nim.npeaks));
-if (need_conf || need_foll) && any(strcmp(alg, {'', 'mmf'})) && ~strcmp(hold, 'none')
+% mmf.confidence cp (2026-12-16) reads no CSD for its zone, but MMF-4s starts its zone seeds on the CSD
+% peaks and pulls its coast toward them (mmf.seed_highest_peak, mmf.coast_pull; follow none): the peaks
+% are provisioned for those. (cl and map ask for none, as before: their seeds stay in trusted data.)
+seedp = getfield_default(options, 'mmf_seed_highest_peak', false);
+pull  = getfield_default(options, 'mmf_coast_pull', 0);
+seedp = (islogical(seedp) || isnumeric(seedp)) && isscalar(seedp) && seedp ~= 0;
+pull  = isnumeric(pull) && isscalar(pull) && pull > 0;
+need_seed = strcmp(conf, 'cp') && strcmp(foll, 'none') && (seedp || pull) && ...
+            ~(isfield(nim, 'peaks') && ~isempty(nim.peaks) && isfield(nim, 'npeaks') && ~isempty(nim.npeaks));
+if (need_conf || need_foll || need_seed) && any(strcmp(alg, {'', 'mmf'})) && ~strcmp(hold, 'none')
     if need_conf
         fprintf('mmf.confidence=%s: provisioning the CSD peaks for the confidence of the hold scheme\n', conf);
+    elseif need_seed
+        fprintf('mmf.confidence=cp: provisioning the CSD peaks for the zone seeds and the pull of the coast (mmf.seed_highest_peak, mmf.coast_pull)\n');
     else
         fprintf('mmf.follow=csd_peaks: provisioning the CSD peaks the hold scheme follows in the zone\n');
     end
-    if strcmp(conf, 'cl_csd') && ~need_foll
+    if need_seed
+        % As with cl_csd below: a dataset whose peaks cannot be had is tracked, not refused (the tracker
+        % warns mmf:noCsdSeeds and mmf:noCsdPull); a peaks file asked for by name stays an error.
+        try
+            nim = provision_csd(nim, options, nim_path);
+        catch err
+            if any(strcmp(err.identifier, {'nim_field:missingPeaksFile', 'nim_field:invalidPeaksFile'}))
+                rethrow(err);
+            end
+            why = err.message;
+            if ~all(isfield(nim, {'img', 'bval', 'bvec'}))
+                why = 'the dataset has no diffusion signal to fit them from: nim.img, nim.bval, nim.bvec';
+            end
+            fprintf('mmf.confidence=cp: no CSD peaks for this dataset (%s); only the seeds in trusted data are tracked and the coast is not pulled\n', why);
+        end
+    elseif strcmp(conf, 'cl_csd') && ~need_foll
         % cl_csd is the default confidence of MMF-4s, and a dataset may have no CSD (Sehun, 2026-12-09:
         % "If there is no CSD, then use the CL zone."): where the peaks cannot be had the tracker takes
         % the zone of CL alone (warning mmf:noCsd). A supplied peaks file that is missing or invalid
