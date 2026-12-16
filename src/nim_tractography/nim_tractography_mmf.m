@@ -482,6 +482,10 @@ coast_pull = double(o('mmf_coast_pull', 0));            % 2026-12-14 (Sehun "imp
 if ~(isscalar(coast_pull) && coast_pull >= 0 && coast_pull <= 1)
     error('mmf:hold', 'nim_tractography_mmf: mmf.coast_pull must lie in [0, 1].');
 end
+zone_min_cluster = double(o('mmf_zone_min_cluster', 0));   % 2026-12-16 (Sehun "Give a try for 1"): zone clusters of fewer voxels are trusted; 0 = off (the default)
+if ~(isnumeric(zone_min_cluster) && isscalar(zone_min_cluster) && isreal(zone_min_cluster) && zone_min_cluster >= 0)
+    error('mmf:zoneMinCluster', 'nim_tractography_mmf: tractography.mmf.zone_min_cluster must be a number >= 0.');
+end
 if ~use_hold || use_follow, coast_pull = 0; end     % MMF-4c follows the peak in the zone already; MMF-4a has no coast
 if coast_pull > 0 && ~has_pk
     warning('mmf:noCsdPull', 'nim_tractography_mmf: mmf.coast_pull needs the CSD peaks; without them the coast is not pulled.');
@@ -526,6 +530,7 @@ end
 % 'upsample' does to the field. NaN where there is no data: a tensor that was not fitted (eval
 % [0 0 0] at the mask edge), a voxel outside the mask or below the FA floor, whose tensor the
 % tract never reads.
+n_cleaned = 0;
 CLI = []; TSI = []; CLI2 = []; TSI2 = []; probes = zeros(0, 3); PK = []; PW = [];
 if use_hold
     L  = sort(double(nim.eval), 4, 'descend');
@@ -546,6 +551,18 @@ if use_hold
     end
     nodata = ~(L(:, :, :, 1) > 0) | ~prop | ~(double(nim.FA) >= termination_fa);
     CL(nodata) = NaN;
+    if zone_min_cluster > 0
+        % mmf.zone_min_cluster (2026-12-16): the zone of the voxels (the larger confidence below
+        % hold_min, as below) split into clusters of face neighbours, within each plane with
+        % tractography.planar; a cluster of fewer than zone_min_cluster voxels is made trusted
+        % (confidence 1 in every confidence read), so isolated zone voxels along single bundles
+        % stop the tract from coasting while the solid crossings stay.
+        Cv = CL; if strcmp(confidence, 'cl_csd'), CL2(nodata) = NaN; Cv = max(CL, CL2); end
+        small = small_zone_clusters(~nodata & Cv < hold_min, zone_min_cluster, normal);
+        CL(small) = 1; if strcmp(confidence, 'cl_csd'), CL2(small) = 1; end
+        n_cleaned = nnz(small);
+        clear Cv small
+    end
     Ct = CL; Ct(isnan(CL)) = 0;                                     % interpolated over the tissue only: see confidence_at
     CLI = griddedInterpolant({1:dims(1), 1:dims(2), 1:dims(3)}, Ct, 'linear', 'none');
     TSI = griddedInterpolant({1:dims(1), 1:dims(2), 1:dims(3)}, double(~isnan(CL)), 'linear', 'none');
@@ -912,7 +929,7 @@ meta.n_seeds     = n_seeds;
 % meta.mmf.exit_tol and exit_delay: left out since 2026-11-23 (mmf.exit_tol and mmf.exit_delay obsolete)
 meta.mmf = struct('order', order, 'mode', mode, 'reanchor_tol', rtol, 'twist', 'zero', 'planar', plane, ...
                   'max_turn_rad', ifelse(angle_off, Inf, maxTurn), 'gradient_delta', delta, 'connection', conn, 'kernel', kernel, ...
-                  'hold', hold_mode, 'hold_min', hold_min, 'hold_k', hold_k, 'hold_guard', hold_guard, 'zone_fraction', zone_fraction, ...
+                  'hold', hold_mode, 'hold_min', hold_min, 'hold_k', hold_k, 'hold_guard', hold_guard, 'zone_fraction', zone_fraction, 'zone_min_cluster', zone_min_cluster, 'zone_cleaned_voxels', n_cleaned, ...
                   'coast_max', coast_max, 'agree_tol', ifelse(use_hold, agree_tol, Inf), 'coasted_on_fraction', n_on / max(n_st, 1), 'follow', ifelse(use_hold, follow, 'none'), 'follow_tol', follow_tol, 'guided_fraction', n_gu / max(n_st, 1), 'seed_trusted', seed_trusted, 'seed_follow', use_hold && seed_follow, 'seed_peak', seed_peak, 'seed_borrow', seed_borrow, 'seed_highest_peak', seed_highest, 'seed_fill_buffer', seed_fill, 'coast_pull', coast_pull, 'pulled_fraction', n_pu / max(n_st, 1), 'seed_grace', ifelse(use_hold, seed_grace, 0), 'mask_stop', mask_stop, 'fa_stop', fa_stop, 'confidence', ifelse(use_hold, confidence, 'none'), 'confidence_asked', ifelse(use_hold, confidence_asked, 'none'), 'peak_ratio', peak_ratio, 'confidence_file', ifelse(use_hold && strcmp(confidence, 'map'), confidence_file, ''), ...
                   'reanchored_fraction', n_re / max(n_st, 1), 'coasted_fraction', n_co / max(n_st, 1), 'seeds_alive', nnz(alive_seed), ...
                   'seeds_skipped', struct('reason', {reshape(names(has), [], 1)}, 'count', {skipped_cnt(has)}));
@@ -1462,4 +1479,29 @@ good = wuse > 0 & wuse >= 0.5 * wall & na > 1e-6;
 gi   = NaN(size(x));
 gi(good, :) = acc(good, :) ./ na(good, 1);
 g(ok, :) = gi;
+end
+
+function small = small_zone_clusters(Z, m, normal)
+% The voxels of Z in clusters of fewer than m voxels; neighbours share a face, and with a
+% plane (normal: the voxel axis along its normal) only within that plane. Flood fill, no
+% toolbox.
+dims = size(Z); if numel(dims) < 3, dims(3) = 1; end
+off = [eye(3); -eye(3)];
+if ~isempty(normal), off(abs(off(:, normal)) > 0, :) = []; end
+lab = zeros(dims); small = false(dims); nl = 0;
+idx = find(Z);
+for s0 = idx(:)'
+    if lab(s0), continue; end
+    nl = nl + 1; lab(s0) = nl; q = s0; h = 1;
+    while h <= numel(q)
+        [i, j, k] = ind2sub(dims, q(h)); h = h + 1;
+        for r = 1:size(off, 1)
+            p = [i j k] + off(r, :);
+            if any(p < 1) || any(p > dims), continue; end
+            t = sub2ind(dims, p(1), p(2), p(3));
+            if Z(t) && ~lab(t), lab(t) = nl; q(end + 1) = t; end %#ok<AGROW>
+        end
+    end
+    if numel(q) < m, small(q) = true; end
+end
 end

@@ -895,6 +895,31 @@ classdef TestMmfTracker < matlab.unittest.TestCase
             o.mmf_confidence = 'csd_peaks';
             tc.verifyError(@() nim_tractography_mmf(nim, o), 'mmf:confidence');
         end
+        function smallZoneClustersAreTrusted(tc)
+            % mmf.zone_min_cluster (2026-12-16): zone clusters (face neighbours) of fewer voxels
+            % are trusted. One isolated low-CL voxel away from the pancakes leaves the zone at a
+            % threshold of 2; the pancakes, a cluster of many voxels, stay; 0 changes nothing.
+            nim = make_synthetic_nim('crossing');
+            L = sort(nim.eval, 4, 'descend'); cl = (L(:, :, :, 1) - L(:, :, :, 2)) ./ L(:, :, :, 1);
+            tis = nim.FA > 0; crossing = tis & cl < 0.2;
+            tc.assumeTrue(any(crossing(:)), 'the fixture has pancakes');
+            [i, j, k] = ind2sub(size(tis), find(tis & ~imdilate(crossing, true(5, 5, 5)), 1));
+            nim.eval(i, j, k, :) = reshape([1 0.95 0.9] * max(L(i, j, k, 1), eps), 1, 1, 1, 3);
+            o = tc.holdOpts('march');
+            o.seed_mask = false(size(nim.FA)); o.seed_mask(10, 30, 3) = true; o.seed_density = 1;
+            o.max_arc = 20; o.max_steps = 100;
+            evalc('[~, m0] = nim_tractography_mmf(nim, o);');
+            tc.verifyEqual(m0.mmf.zone_min_cluster, 0); tc.verifyEqual(m0.mmf.zone_cleaned_voxels, 0);
+            o.mmf_zone_min_cluster = 2;
+            evalc('[T, m2] = nim_tractography_mmf(nim, o);');
+            evalc('nim_check_tracker_output(T, m2);');
+            tc.verifyEqual(m2.mmf.zone_cleaned_voxels, 1, 'the isolated voxel only');
+            tc.verifyLessThan(m2.mmf.zone_fraction, m0.mmf.zone_fraction);
+            tc.verifyGreaterThan(m2.mmf.zone_fraction, 0, 'the pancakes stay');
+            o.mmf_zone_min_cluster = 1e9;
+            evalc('[~, mall] = nim_tractography_mmf(nim, o);');
+            tc.verifyEqual(mall.mmf.zone_fraction, 0, 'every cluster trusted');
+        end
         function theFieldStepDoesNotRefuseADatasetWithoutCsd(tc)
             % nim_field provisions the CSD peaks for mmf.confidence cl_csd, the default of
             % MMF-4s since 2026-12-09. A dataset without a diffusion signal has none: the step
