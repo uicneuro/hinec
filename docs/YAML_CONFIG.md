@@ -132,6 +132,7 @@ parameter. A key marked `hinec` is ignored by `standard`, `mmf` and `stitching`.
 |---|---|---|---|---|
 | `peaks_file` | string | `` | hinec, stitching | Optional MAT file with peaks [X Y Z P 3], npeaks [X Y Z], and peak_w [X Y Z P] in dataset voxel-axis coordinates. When set, use this deterministic field instead of fitting native CSD. The file must match the dataset grid; no GT or scoring data is needed. |
 | `lmax` | numeric | `4` | hinec, stitching | Spherical harmonic order for CSD. Default 4, set from the data rather than convention: with the 32 directions of this acquisition lmax=6 needs 28 coefficients from 32 measurements and the response falls to r_4 = -0.035 against r_0 = 2.73, so deconvolution divides by a near-zero and amplifies noise - its primary FOD peak misses the tensor v1 by 26.6 deg in UNAMBIGUOUS single-fibre voxels, against 6.6 deg at lmax=4. lmax=2 spans exactly the tensor and cannot represent a crossing at all. |
+| `super_resolution` | logical | `false` | hinec, stitching | true: when lmax needs more SH coefficients than the data have DW directions (lmax 8 = 45 against the 32 of ISMRM2015), fit the FOD straight to the DW samples with the non-negativity rows making up the difference (super-resolved CSD, Tournier 2007, as MRtrix dwi2fod csd does) instead of lowering lmax to what the directions allow. Added 2026-12-22 to match the order-8 CSD of PTT on ISMRM2015. false keeps every earlier result. |
 | `max_peaks` | numeric | `3` | hinec, stitching | Maximum FOD peaks retained per voxel. |
 | `peak_thresh` | numeric | `0.2` | hinec, stitching | Minimum FOD peak amplitude as a fraction of the voxel maximum. The old default of 0.5 required a second fibre population to be at least half as strong as the first, which discards ordinary unequal crossings; MRtrix uses 0.1 for the equivalent. Peaks must now also be local maxima of the FOD, so a lower threshold admits genuine fibres rather than points on the shoulder of the first peak. |
 | `peak_min_sep` | numeric | `45` | hinec, stitching | Minimum angular separation between FOD peaks (degrees). |
@@ -232,6 +233,7 @@ naming its replacement.
 | `min_length` | `tractography.termination.min_arc` |
 | `csd_peaks_file` | `tractography.csd.peaks_file` |
 | `csd_lmax` | `tractography.csd.lmax` |
+| `csd_super_resolution` | `tractography.csd.super_resolution` |
 | `csd_max_peaks` | `tractography.csd.max_peaks` |
 | `csd_peak_thresh` | `tractography.csd.peak_thresh` |
 | `csd_peak_min_sep` | `tractography.csd.peak_min_sep` |

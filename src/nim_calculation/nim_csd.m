@@ -15,7 +15,12 @@ function nim = nim_csd(nim, options)
 %   nim     - struct with .img (or .img_bi + .img_b0), .bval, .bvec, .evec,
 %             .eval, .FA, .mask.
 %   options - struct; uses:
-%       .lmax          SH order (default 4; capped by #directions)
+%       .lmax          SH order (default 4; capped by #directions unless
+%                      super_resolution is set)
+%       .super_resolution  true: when lmax needs more SH coefficients than there
+%                      are DW directions, fit the FOD straight to the DW samples
+%                      (super-resolved CSD, Tournier 2007 sec. 2.4, as MRtrix
+%                      dwi2fod csd does) instead of lowering lmax (default false)
 %       .sf_fa         FA threshold for single-fiber response voxels (0.7)
 %       .fod_lambda    non-negativity regularization weight (1.0)
 %       .fod_thresh    FOD amplitude treated as "negative" (0.1 * mean)
@@ -48,8 +53,12 @@ g = g ./ max(sqrt(sum(g.^2,2)),1e-9);
 ndir = size(g,1);
 
 lmax = o('lmax', 4);   % see nim_config_schema: lmax 6 overfits 32 directions
-while (lmax+1)*(lmax+2)/2 > ndir && lmax > 2, lmax = lmax - 2; end   % cap by #dirs
-fprintf('CSD: %d DW dirs, lmax=%d (%d SH coeffs)\n', ndir, lmax, (lmax+1)*(lmax+2)/2);
+superres = logical(o('super_resolution', false)) && (lmax+1)*(lmax+2)/2 > ndir;
+if ~superres
+    while (lmax+1)*(lmax+2)/2 > ndir && lmax > 2, lmax = lmax - 2; end   % cap by #dirs
+end
+fprintf('CSD: %d DW dirs, lmax=%d (%d SH coeffs)%s\n', ndir, lmax, (lmax+1)*(lmax+2)/2, ...
+        repmat(' super-resolved', 1, superres));
 
 % signal attenuation S/S0
 img = double(nim.img);
@@ -57,6 +66,11 @@ S0 = mean(img(:,:,:,b0), 4); S0(S0<=0) = NaN;
 Sdw = img(:,:,:,dw);
 A = Sdw ./ S0;                            % [D1 D2 D3 ndir] attenuation
 
+if isfield(nim,'mask') && ~isempty(nim.mask), brain = nim.mask>0.5; else, brain = nim.FA>0.05; end
+if superres
+    [Fsh, r, vidx] = csd_superres(nim, A, g, lmax, sf_fa, brain, fod_lambda, n_iter, o('response',[]));
+    ncoef = size(Fsh,1);
+else
 % ---- real SH design matrix for the DW directions ---------------------------
 B = real_sh_basis(g, lmax);              % [ndir x ncoef]
 ncoef = size(B,2);
@@ -64,7 +78,6 @@ ncoef = size(B,2);
 Binv = (B'*B + 1e-3*eye(ncoef)) \ B';
 
 % fit signal SH per voxel (vectorized over voxels)
-if isfield(nim,'mask') && ~isempty(nim.mask), brain = nim.mask>0.5; else, brain = nim.FA>0.05; end
 Avox = reshape(A, [], ndir)';            % [ndir x Nvox]
 bad = any(isnan(Avox),1) | ~brain(:)';
 Avox(:,bad) = 0;
@@ -115,6 +128,7 @@ for it = 1:n_iter
         Fsh(:, v) = M \ Cts(:, v);
     end
 end
+end   % superres
 
 % ---- peak extraction --------------------------------------------------------
 Up = sphere_dirs(600);                    % finer grid for peaks
@@ -151,6 +165,92 @@ end
 
 
 % ===========================================================================
+function [Fsh, r, vidx] = csd_superres(nim, A, g, lmax, sf_fa, brain, fod_lambda, n_iter, r)
+% Super-resolved CSD (Tournier 2007, sec. 2.4): the FOD at lmax is fitted
+% straight to the ndir DW samples, a = Q f with Q = B(g,lmax) * diag(conv), and
+% the non-negativity constraint rows supply what the ndir < ncoef samples cannot.
+% Start: the unconstrained fit at lmax 4 (the low-order FOD), zero above. Then
+% per voxel, re-solve with the rows where the FOD falls below tau * the mean
+% amplitude of the starting FOD, until that set stops changing or n_iter.
+% The response is the zonal (m = 0) fit in the fibre frame, which needs only
+% lmax/2+1 unknowns and so stays overdetermined at any lmax.
+ndir = size(g,1);
+if isempty(r), r = estimate_response_zonal(nim, A, g, lmax, sf_fa, brain); end
+r = r(:)';
+fprintf('CSD: response zonal r_l = [%s]\n', num2str(r, '%.3g '));
+B = real_sh_basis(g, lmax);
+ncoef = size(B,2);
+cscale = zeros(1, ncoef); ci = 1;
+for l = 0:2:lmax
+    fac = sqrt(4*pi/(2*l+1)) * r(l/2+1);
+    for m = -l:l, cscale(ci) = fac; ci = ci + 1; end
+end
+Q = B * diag(cscale);                         % [ndir x ncoef] FOD SH -> DW samples
+Uc = sphere_dirs(300);
+Bc = real_sh_basis(Uc, lmax);
+tau = 0.1;
+% Constraint weight scaled to the forward operator, as MRtrix does
+% (lambda * |Q| * ndir / Ncon), so fod_lambda = 1 means the same at any lmax.
+lam = fod_lambda * norm(Q) * ndir / size(Bc,1);
+QtQ = Q'*Q;
+ridge = 1e-6 * trace(QtQ) / ncoef;            % keeps M solvable when few rows are negative
+n4 = min(15, ncoef);
+Q4 = Q(:, 1:n4);
+P4 = (Q4'*Q4 + 1e-2*eye(n4)) \ Q4';
+
+dims = size(nim.FA);
+Avox = reshape(A, [], ndir)';
+bad = any(isnan(Avox),1) | ~brain(:)';
+Avox(:,bad) = 0;
+vidx = find(brain(:) & ~bad');
+Fsh = zeros(ncoef, prod(dims));
+Fsh(1:n4, vidx) = P4 * Avox(:, vidx);
+Qta = Q' * Avox(:, vidx);
+fprintf('CSD: super-resolved deconvolution of %d voxels (up to %d iters)...\n', numel(vidx), n_iter);
+amp0 = Bc * Fsh(:, vidx);
+thr = tau * mean(max(amp0,0), 1);
+niter_used = zeros(1, numel(vidx));
+for jj = 1:numel(vidx)
+    v = vidx(jj);
+    f = Fsh(:, v);
+    prev = false(size(Bc,1),1);
+    for it = 1:n_iter
+        neg = (Bc * f) < thr(jj);
+        if it > 1 && isequal(neg, prev), break; end
+        Ln = Bc(neg, :);
+        f = (QtQ + lam^2 * (Ln'*Ln) + ridge*eye(ncoef)) \ Qta(:, jj);
+        prev = neg;
+    end
+    Fsh(:, v) = f;
+    niter_used(jj) = it;
+end
+fprintf('CSD: super-resolved iterations: median %g, max %g\n', median(niter_used), max(niter_used));
+end
+
+function r = estimate_response_zonal(nim, A, g, lmax, sf_fa, brain)
+% As estimate_response, but fitting only the zonal (m = 0) harmonics in the
+% fibre frame, the only non-zero ones of an axially symmetric response.
+[idx, e1, dims] = response_voxels(nim, sf_fa, brain);
+nl = lmax/2 + 1;
+acc = zeros(1, nl); cnt = 0;
+for ii = 1:numel(idx)
+    [x,y,z] = ind2sub(dims, idx(ii));
+    f = squeeze(e1(x,y,z,:))'; nf=norm(f); if nf<1e-6, continue; end; f=f/nf;
+    a = squeeze(A(x,y,z,:)); if any(isnan(a)), continue; end
+    glocal = (rot_to_z(f) * g')';
+    Z = zeros(size(g,1), nl); li = 0;
+    for l = 0:2:lmax
+        li = li + 1;
+        P = legendre(l, glocal(:,3)');
+        Z(:, li) = sqrt((2*l+1)/(4*pi)) * P(1,:)';
+    end
+    c = (Z'*Z + 1e-6*eye(nl)) \ (Z' * a);
+    acc = acc + c'; cnt = cnt + 1;
+end
+r = acc / max(cnt,1);
+end
+
+% ===========================================================================
 function r = estimate_response(nim, A, g, lmax, sf_fa, brain)
 % Single-fiber response as zonal harmonics r_l (l=0,2,..,lmax): for each
 % single-fiber voxel, rotate its DW directions into the fiber frame (e1 -> +z),
@@ -158,6 +258,28 @@ function r = estimate_response(nim, A, g, lmax, sf_fa, brain)
 % -- which are the only non-zero ones for an axially symmetric response. Average
 % over voxels. This is the correct, orthonormal projection (my earlier Legendre-
 % on-|cos| fit was non-orthogonal and mis-scaled r_2 vs r_0).
+[idx, e1, dims] = response_voxels(nim, sf_fa, brain);
+
+nl = lmax/2 + 1;
+zidx = zeros(1,nl); col=0; li=0;
+for l = 0:2:lmax, li=li+1; zidx(li) = col + (l+1); col = col + (2*l+1); end  % m=0 positions
+acc = zeros(1, nl); cnt = 0;
+for ii = 1:numel(idx)
+    [x,y,z] = ind2sub(dims, idx(ii));
+    f = squeeze(e1(x,y,z,:))'; nf=norm(f); if nf<1e-6, continue; end; f=f/nf;
+    a = squeeze(A(x,y,z,:)); if any(isnan(a)), continue; end
+    R = rot_to_z(f);                       % rotates f -> +z
+    glocal = (R * g')';                    % DW dirs in fiber frame
+    Bl = real_sh_basis(glocal, lmax);
+    c = (Bl'*Bl + 1e-3*eye(size(Bl,2))) \ (Bl' * a);
+    acc = acc + c(zidx)'; cnt = cnt + 1;
+end
+r = acc / max(cnt,1);
+end
+
+function [idx, e1, dims] = response_voxels(nim, sf_fa, brain)
+% Single-fibre voxels for the response: high FA and line-like tensors, with a
+% ranked fallback for data that have none (see the warning below).
 l1 = nim.eval(:,:,:,1); l2 = nim.eval(:,:,:,2); l3 = nim.eval(:,:,:,3);
 S = l1+l2+l3; Sg=S; Sg(Sg<=0)=1; cl = (l1-l2)./Sg;
 sf = brain & (nim.FA > sf_fa) & (cl > 0.4);
@@ -187,22 +309,6 @@ if isempty(idx)
 end
 dims = size(nim.FA);
 e1 = nim.evec(:,:,:,:,1);
-
-nl = lmax/2 + 1;
-zidx = zeros(1,nl); col=0; li=0;
-for l = 0:2:lmax, li=li+1; zidx(li) = col + (l+1); col = col + (2*l+1); end  % m=0 positions
-acc = zeros(1, nl); cnt = 0;
-for ii = 1:numel(idx)
-    [x,y,z] = ind2sub(dims, idx(ii));
-    f = squeeze(e1(x,y,z,:))'; nf=norm(f); if nf<1e-6, continue; end; f=f/nf;
-    a = squeeze(A(x,y,z,:)); if any(isnan(a)), continue; end
-    R = rot_to_z(f);                       % rotates f -> +z
-    glocal = (R * g')';                    % DW dirs in fiber frame
-    Bl = real_sh_basis(glocal, lmax);
-    c = (Bl'*Bl + 1e-3*eye(size(Bl,2))) \ (Bl' * a);
-    acc = acc + c(zidx)'; cnt = cnt + 1;
-end
-r = acc / max(cnt,1);
 end
 
 function R = rot_to_z(f)

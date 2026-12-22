@@ -136,6 +136,7 @@ function options = nim_config_to_options(config)
     options.csd_peaks_file   = t.csd.peaks_file;
     options.csd_lmax         = t.csd.lmax;
     options.csd_max_peaks    = t.csd.max_peaks;
+    options.csd_super_resolution = t.csd.super_resolution;
     options.csd_peak_thresh  = t.csd.peak_thresh;
     options.csd_peak_min_sep = t.csd.peak_min_sep;
     options.csd_n_iter       = t.csd.n_iter;

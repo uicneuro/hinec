@@ -124,6 +124,12 @@ verification: **[Moving frames tractography](MMF_TRACTOGRAPHY.md)**.
 3. constrained spherical deconvolution (iterative non-negativity),
 4. **peak extraction** from the FOD.
 
+With `csd.super_resolution: true`, an `lmax` that needs more SH coefficients than there are DW
+directions (order 8, 45 coefficients, against the 32 directions of ISMRM2015) is kept rather than
+lowered: steps 1 and 3 become one fit of the FOD straight to the DW samples, the non-negativity rows
+supplying what the samples cannot (super-resolved CSD, Tournier 2007, as MRtrix `dwi2fod csd`), and
+the response is fitted from its zonal harmonics alone.
+
 It writes peaks into the **same interface** the multi-direction trackers consume, so CSD and
 the DTI field are interchangeable upstream of tracking:
 
@@ -137,7 +143,7 @@ the DTI field are interchangeable upstream of tracking:
 **Provisioning & caching.** `runTractography` provisions the peaks **before** the algorithm
 dispatch, so any tracker running `field: csd` gets them. The FOD
 is computed once with `nim_csd` and cached next to the source nim as `<source>_csd_<settings>.mat`, named by every CSD
-setting (`lmax`, `n_iter`, `peak_thresh`, `peak_min_sep`, `max_peaks`), so a run with
+setting (`lmax`, `n_iter`, `peak_thresh`, `peak_min_sep`, `max_peaks`, and `super_resolution` when on), so a run with
 different settings never reuses another run's peaks; later runs with the same settings
 load the cache. Alternatively `tractography.csd.peaks_file` supplies an external peak
 field on the same grid (see `scripts/mrtrix_peaks_to_hinec.py`).
@@ -146,9 +152,10 @@ field on the same grid (see `scripts/mrtrix_peaks_to_hinec.py`).
 
 | Key | Default | Meaning |
 |---|---|---|
-| `lmax` | 6 | SH order (capped by the number of directions) |
+| `lmax` | 4 | SH order (capped by the number of directions unless `super_resolution`) |
+| `super_resolution` | false | keep an `lmax` above what the directions allow, fitted super-resolved |
 | `max_peaks` | 3 | max peaks kept per voxel |
-| `peak_thresh` | 0.5 | min peak amplitude (fraction of max FOD) |
+| `peak_thresh` | 0.2 | min peak amplitude (fraction of max FOD) |
 | `peak_min_sep` | 45 | min angular separation between peaks (deg) |
 | `n_iter` | 50 | deconvolution iterations |
 

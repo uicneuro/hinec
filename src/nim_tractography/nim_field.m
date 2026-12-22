@@ -215,6 +215,12 @@ for ci = 1:numel(csd_keys)
         csd_opts.(csd_keys{ci}) = options.(ck);
     end
 end
+% Super-resolved CSD (2026-12-22) joins the cache name only when on, so the
+% caches of every earlier setting keep their names.
+if isfield(options, 'csd_super_resolution') && ~isempty(options.csd_super_resolution) && logical(options.csd_super_resolution)
+    csd_opts.super_resolution = true;
+    csd_keys{end+1} = 'super_resolution';
+end
 csd_cache = field_cache_path(nim_path, 'csd', csd_opts, csd_keys);
 if ~isempty(csd_cache) && isfile(csd_cache)
     fprintf('field=csd: loading cached CSD FOD from %s\n', csd_cache);

@@ -281,6 +281,7 @@ function [groups, d] = options_dictionary()
     d.csd_peak_thresh  = {'tractography.csd.peak_thresh', 'relative amplitude below which a peak is dropped'};
     d.csd_peak_min_sep = {'tractography.csd.peak_min_sep', 'minimum angle between peaks (degrees)'};
     d.csd_n_iter       = {'tractography.csd.n_iter', 'CSD iterations'};
+    d.csd_super_resolution = {'tractography.csd.super_resolution', 'true: an lmax above what the DW directions allow is fitted super-resolved rather than lowered'};
     d.stitching = {'tractography.stitching', 'Short-fragment geometry and bounded endpoint graph options; see docs/STITCHING.md'};
     d.mmf_mode           = {'tractography.mmf.mode', 'mmf only: transport | reanchor | adaptive (how the carried frame relates to the data frame; advanceFrame ''Mode'')'};
     d.mmf_reanchor_tol   = {'tractography.mmf.reanchor_tol', 'mmf only: drift tolerance of the adaptive mode, radians'};
