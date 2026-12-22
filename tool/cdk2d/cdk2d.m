@@ -408,7 +408,7 @@ end
 % charge-neutral, so the summed source has sum(duFull) ~ 0 and the pure-Neumann
 % solvability condition holds; the solver pins the constant mode, returning the
 % unique mean-zero potential.  (Construction follows SingleFiber.m / NeuralDipole2D.m.)
-% (SolvePoissonFDM_N and its helpers sit next to this file, in hinec/tool.)
+% (SolvePoissonFDM_N and its helpers sit next to this file, in hinec/tool/cdk2d.)
 
 % Scale the spectral order with the domain length so the GLL node spacing near
 % the dipole (~ L/Nord) stays roughly constant -- the +/- lobes then stay equally
