@@ -244,7 +244,32 @@ end
 % Strategy 0: explicit ROI (highest priority). When seeding.roi is set, seeds go
 % only in those atlas regions - the cheapest way to interrogate one bundle, and
 % the basis of the convergence ladder's fixed seed set.
-if isfield(options, 'seed_roi') && ~isempty(options.seed_roi)
+if isfield(options, 'seed_mask_file') && ~isempty(options.seed_mask_file)
+    % seeding.mask_file (2026-12-26): seeds only in the nonzero voxels of a given volume on the
+    % dataset grid, constrained to the brain and FA as the other strategies.
+    fprintf('Strategy: seed mask file %s\n', options.seed_mask_file);
+    seeding_strategy = 'mask_file';
+    f = options.seed_mask_file;
+    if ~isfile(f), error('runTractography:seedMaskFile', 'seeding.mask_file ''%s'' does not exist.', f); end
+    if endsWith(lower(f), '.mat')
+        Sm = load(f); fn = fieldnames(Sm);
+        if isfield(Sm, 'seed_mask'), M = Sm.seed_mask; elseif numel(fn) == 1, M = Sm.(fn{1});
+        else, error('runTractography:seedMaskFile', '%s holds no variable seed_mask.', f); end
+    else
+        M = niftiread(f);
+    end
+    if ~isequal(size(M), size(nim.FA))
+        error('runTractography:seedMaskFile', 'seeding.mask_file %s is %s, the dataset grid %s.', f, mat2str(size(M)), mat2str(size(nim.FA)));
+    end
+    M = double(M) ~= 0 & isfinite(double(M));
+    fprintf('  %d voxels in the file\n', nnz(M));
+    if isfield(nim, 'mask') && ~isempty(nim.mask) && any(nim.mask(:) > 0), M = M & (nim.mask > 0.5); end
+    M = M & (nim.FA > seed_fa_thr);
+    fprintf('  in the brain with FA > %.2f: %d voxels\n', seed_fa_thr, nnz(M));
+    if ~any(M(:)), error('runTractography:emptySeedMaskFile', 'The seed mask of %s is empty after the brain and FA masks.', f); end
+    seed_mask = M;
+
+elseif isfield(options, 'seed_roi') && ~isempty(options.seed_roi)
     fprintf('Strategy: explicit ROI seeding\n');
     seeding_strategy = 'roi';
 

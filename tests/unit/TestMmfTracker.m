@@ -294,6 +294,35 @@ classdef TestMmfTracker < matlab.unittest.TestCase
             end
         end
 
+        function faExtReachesALimitedArcPastTheFloor(tc)
+            % mmf.fa_ext (2026-12-26, off by default): a half keeps up to fa_ext voxels of arc
+            % past its last node above the floor, ending earlier at a node below mmf.fa_ext_min.
+            % The cliff of stopsAtTheFaFloorByDefault: FA 1 up to z = 45, then 0.05 (above an
+            % fa_ext_min of 0.02) up to z = 49, then 0; nodes 0.25 apart.
+            dims = [20 20 60];
+            nim = tc.straightNim(dims); nim.FA(:, :, 46:49) = 0.05; nim.FA(:, :, 50:end) = 0;
+            tc.verifyEqual(tc.Opts.mmf_fa_ext, 0, 'off by default');
+            o = tc.Opts; o.seed_mask = false(dims); o.seed_mask(10, 11, 30) = true;
+            o.max_arc = 100; o.max_steps = 400; o.termination_fa = 0.1; o.integrator = 'rk4';
+            evalc('[T0, m0] = nim_tractography_mmf(nim, o);');
+            z0 = max(T0{1}(:, 3));
+            tc.verifyEqual(z0, 45.75, 'AbsTol', 1e-9, 'the stop at the floor: the FA read falls from 1 to 0.05 between z = 45 and 46, below 0.1 past 45.95');
+            tc.verifyEqual(m0.mmf.fa_ext_halves, 0);
+            o.mmf_fa_ext = 2; o.mmf_fa_ext_min = 0.02;
+            evalc('[T1, m1] = nim_tractography_mmf(nim, o);');
+            tc.verifyEqual(max(T1{1}(:, 3)), z0 + 2, 'AbsTol', 1e-9, 'two voxels of arc past the floor');
+            tc.verifyEqual(m1.mmf.fa_ext_halves, 1);
+            tc.verifyEqual(min(T1{1}(:, 3)), min(T0{1}(:, 3)), 'AbsTol', 1e-9, 'the other half is unchanged');
+            tc.verifyEqual(tc.countOf(m1, 'fa'), 1);
+            o.mmf_fa_ext = 10;
+            evalc('[T2, ~] = nim_tractography_mmf(nim, o);');
+            FAI = griddedInterpolant(nim.FA, 'linear');
+            P = T2{1};
+            tc.verifyTrue(all(FAI(P) >= 0.02), 'no node below fa_ext_min');
+            tc.verifyLessThan(max(P(:, 3)), 50, 'ends before the FA 0 region although the arc allows more');
+            tc.verifyGreaterThan(max(P(:, 3)), 48.9, 'reaches the end of the 0.05 stretch');
+        end
+
         function propagationMaskTakesPrecedenceOverTheBrainMask(tc)
             nim = tc.Nim; nim.mask(:, 1:30, :) = false;
             o = tc.Opts; o.propagation_mask = tc.Nim.mask;

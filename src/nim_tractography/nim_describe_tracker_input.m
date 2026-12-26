@@ -300,6 +300,9 @@ function [groups, d] = options_dictionary()
     d.mmf_exit_delay     = {'tractography.mmf.exit_delay', 'mmf only: OBSOLETE since 2026-11-23, ignored (no coast beyond the zone; was the arc of coast beyond its edge, voxels)'};
     d.mmf_seed_trusted   = {'tractography.mmf.seed_trusted', 'mmf only: with hold or march, true = a seed whose confidence is below hold_min is not tracked (seeds_skipped: zone); default true'};
     d.mmf_mask_stop      = {'tractography.mmf.mask_stop', 'mmf only: true = a half-track ends at its last node inside the propagation mask (outside_mask); default true'};
+    d.mmf_fa_ext         = {'tractography.mmf.fa_ext', 'mmf only, with mmf_fa_stop: arc in voxels a half-track keeps past its last node above the FA floor, ending at a node below mmf_fa_ext_min; 0 = off (default)'};
+    d.mmf_fa_ext_min     = {'tractography.mmf.fa_ext_min', 'mmf only: the lower FA floor that ends the extension mmf_fa_ext (default 0)'};
+    d.seed_mask_file     = {'tractography.seeding.mask_file', 'volume on the dataset grid whose nonzero voxels are the seed voxels ('''' = none, the default)'};
     d.mmf_fa_stop        = {'tractography.mmf.fa_stop', 'mmf only: true = a half-track ends at its last node before the first one below the FA floor termination_fa (fa); default true'};
     d.mmf_confidence     = {'tractography.mmf.confidence', 'mmf only: the confidence of the hold scheme, cl_csd (default, MMF-4s: untrusted only where CL is below hold_min and the CSD has two or more peaks, the overlap of the two zones; the zone of cl where the dataset has no CSD peaks), cl (CL of the tensor alone), csd_peaks (1 for one CSD peak, 0 for two or more), cp (0 where the planar shape CP of the tensor is above cp_thresh) or map (the volume in mmf.confidence_file)'};
     d.mmf_confidence_file = {'tractography.mmf.confidence_file', 'mmf only, with confidence map: the confidence volume (NIfTI or MAT) on the dataset grid'};
@@ -324,12 +327,12 @@ function [groups, d] = options_dictionary()
         'adaptive_step','rkf_tolerance','step_min','step_max','rkf_safety'}});
     groups(end+1) = struct('title', 'interpolation', 'fields', {{'interp_method','upsample'}});
     groups(end+1) = struct('title', 'seeding', 'fields', {{'seed_mask','seed_density','seed_strategy', ...
-        'seed_fa_threshold','seed_cl_min','seed_coherence_min','seed_roi','seed_roi_dilate','seed_roi_info'}});
+        'seed_fa_threshold','seed_cl_min','seed_coherence_min','seed_roi','seed_roi_dilate','seed_roi_info','seed_mask_file'}});
     groups(end+1) = struct('title', 'termination', 'fields', {{'termination_fa','termination_fa_mode','termination_fa_percentile','termination_fa_config','angle_thresh','min_length','max_arc','max_steps'}});
     groups(end+1) = struct('title', 'ACT', 'fields', {{'act_enabled','wm_mask','gm_mask','csf_mask'}});
     groups(end+1) = struct('title', 'field construction (consumed in step 2, not by the tracker)', 'fields', ...
         {{'planar','csd_lmax','csd_peaks_file','csd_max_peaks','csd_peak_thresh','csd_peak_min_sep','csd_n_iter'}});
-    groups(end+1) = struct('title', 'mmf', 'fields', {{'mmf_mode','mmf_reanchor_tol','mmf_gradient_delta','mmf_connection','mmf_max_turn','mmf_hold','mmf_hold_min','mmf_hold_k','mmf_hold_guard','mmf_coast_max','mmf_agree_tol','mmf_follow','mmf_follow_tol','mmf_exit_tol','mmf_exit_delay','mmf_seed_trusted','mmf_seed_follow','mmf_seed_highest_peak','mmf_seed_fill_buffer','mmf_coast_pull','mmf_zone_min_cluster','mmf_seed_peak','mmf_seed_borrow','mmf_seed_grace','mmf_mask_stop','mmf_fa_stop','mmf_confidence','mmf_peak_ratio','mmf_cp_thresh','mmf_confidence_file'}});
+    groups(end+1) = struct('title', 'mmf', 'fields', {{'mmf_mode','mmf_reanchor_tol','mmf_gradient_delta','mmf_connection','mmf_max_turn','mmf_hold','mmf_hold_min','mmf_hold_k','mmf_hold_guard','mmf_coast_max','mmf_agree_tol','mmf_follow','mmf_follow_tol','mmf_exit_tol','mmf_exit_delay','mmf_seed_trusted','mmf_seed_follow','mmf_seed_highest_peak','mmf_seed_fill_buffer','mmf_coast_pull','mmf_zone_min_cluster','mmf_seed_peak','mmf_seed_borrow','mmf_seed_grace','mmf_mask_stop','mmf_fa_stop','mmf_fa_ext','mmf_fa_ext_min','mmf_confidence','mmf_peak_ratio','mmf_cp_thresh','mmf_confidence_file'}});
     groups(end+1) = struct('title', 'stitching', 'fields', {{'stitching'}});
     groups(end+1) = struct('title', 'post-processing (steps 5-6, not read by the tracker)', 'fields', ...
         {{'include_roi','exclude_roi','roi_filter_mode','roi_filter_dilate','endpoints_in','contained_in','any_in', ...

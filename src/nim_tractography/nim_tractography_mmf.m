@@ -428,6 +428,12 @@ end
 seed_trusted = logical(o('mmf_seed_trusted', true));   % the schema default (tractography.mmf.seed_trusted; false on 2026-11-25 only)
 mask_stop    = logical(o('mmf_mask_stop', true));       % the schema default (tractography.mmf.mask_stop, 2026-11-27)
 fa_stop      = logical(o('mmf_fa_stop', true));         % the schema default (tractography.mmf.fa_stop, 2026-12-01)
+fa_ext       = double(o('mmf_fa_ext', 0));              % 2026-12-26 (trial): arc in voxels kept past the FA floor at the ends; 0 = off
+fa_ext_min   = double(o('mmf_fa_ext_min', 0));          % the lower floor that still ends that extension
+if ~(isscalar(fa_ext) && isreal(fa_ext) && fa_ext >= 0 && isscalar(fa_ext_min) && isreal(fa_ext_min) && fa_ext_min >= 0)
+    error('mmf:faExt', 'nim_tractography_mmf: tractography.mmf.fa_ext and fa_ext_min must be numbers >= 0.');
+end
+n_ext = 0; n_ext_nodes = 0;                            % halves extended past the floor, and their extra nodes
 confidence   = lower(char(string(o('mmf_confidence', 'cl_csd'))));   % the schema default (tractography.mmf.confidence, 2026-11-27; cl_csd since 2026-12-09, cl from 2026-12-04)
 if ~any(strcmp(confidence, {'cl', 'csd_peaks', 'cl_csd', 'cp', 'map'}))
     error('mmf:confidence', 'nim_tractography_mmf: mmf.confidence must be cl, csd_peaks, cl_csd, cp or map, not ''%s''.', confidence);
@@ -881,6 +887,14 @@ for c0 = 1:chunk:numel(livep)
             if fa_stop && size(P, 1) > 1        % mmf.fa_stop (2026-12-01): the half ends at its last node before the FA floor
                 faP = FAI(P(:, 1), P(:, 2), P(:, 3));
                 jf = find(~(faP(2:end) >= termination_fa), 1);   % below the floor or not finite; the seed is node 1
+                if ~isempty(jf) && fa_ext > 0           % mmf.fa_ext (2026-12-26): keep up to fa_ext voxels of arc past node jf
+                    arc = [0; cumsum(sqrt(sum(diff(P(jf:end, :)) .^ 2, 2)))];   % arc from node jf
+                    okx = arc <= fa_ext + 1e-9 & (faP(jf:end) >= fa_ext_min);
+                    je  = find(~okx(2:end), 1);          % the first node past jf that ends the extension
+                    if isempty(je), je = numel(okx); end
+                    if je > 1, n_ext = n_ext + 1; n_ext_nodes = n_ext_nodes + je - 1; jf = jf + je - 1; end
+                    if jf >= size(P, 1), jf = []; end    % the whole half is within the extension
+                end
                 if ~isempty(jf), P = P(1:jf, :); end
             end
             half{k, dirn} = P;
@@ -931,6 +945,7 @@ end
 end
 progress(numel(live), true);
 fprintf('MMF: tracking %.1f s\n', toc(t0));
+if fa_ext > 0, fprintf('MMF: fa_ext %g voxels (FA >= %g): %d half-tracks reach past the FA floor, %d nodes\n', fa_ext, fa_ext_min, n_ext, n_ext_nodes); end
 
 % ---- combine the halves, apply the length rule ---------------------------------
 tracks = cell(n_seeds, 1);
@@ -954,7 +969,7 @@ meta.n_seeds     = n_seeds;
 meta.mmf = struct('order', order, 'mode', mode, 'reanchor_tol', rtol, 'twist', 'zero', 'planar', plane, ...
                   'max_turn_rad', ifelse(angle_off, Inf, maxTurn), 'gradient_delta', delta, 'connection', conn, 'kernel', kernel, ...
                   'hold', hold_mode, 'hold_min', hold_min, 'hold_k', hold_k, 'hold_guard', hold_guard, 'zone_fraction', zone_fraction, 'zone_min_cluster', zone_min_cluster, 'zone_cleaned_voxels', n_cleaned, ...
-                  'coast_max', coast_max, 'agree_tol', ifelse(use_hold, agree_tol, Inf), 'coasted_on_fraction', n_on / max(n_st, 1), 'follow', ifelse(use_hold, follow, 'none'), 'follow_tol', follow_tol, 'guided_fraction', n_gu / max(n_st, 1), 'seed_trusted', seed_trusted, 'seed_follow', use_hold && seed_follow, 'seed_peak', seed_peak, 'seed_borrow', seed_borrow, 'seed_highest_peak', seed_highest, 'seed_fill_buffer', seed_fill, 'coast_pull', coast_pull, 'pulled_fraction', n_pu / max(n_st, 1), 'seed_grace', ifelse(use_hold, seed_grace, 0), 'mask_stop', mask_stop, 'fa_stop', fa_stop, 'confidence', ifelse(use_hold, confidence, 'none'), 'confidence_asked', ifelse(use_hold, confidence_asked, 'none'), 'peak_ratio', peak_ratio, 'cp_thresh', cp_thresh, 'confidence_file', ifelse(use_hold && strcmp(confidence, 'map'), confidence_file, ''), ...
+                  'coast_max', coast_max, 'agree_tol', ifelse(use_hold, agree_tol, Inf), 'coasted_on_fraction', n_on / max(n_st, 1), 'follow', ifelse(use_hold, follow, 'none'), 'follow_tol', follow_tol, 'guided_fraction', n_gu / max(n_st, 1), 'seed_trusted', seed_trusted, 'seed_follow', use_hold && seed_follow, 'seed_peak', seed_peak, 'seed_borrow', seed_borrow, 'seed_highest_peak', seed_highest, 'seed_fill_buffer', seed_fill, 'coast_pull', coast_pull, 'pulled_fraction', n_pu / max(n_st, 1), 'seed_grace', ifelse(use_hold, seed_grace, 0), 'mask_stop', mask_stop, 'fa_stop', fa_stop, 'fa_ext', fa_ext, 'fa_ext_min', fa_ext_min, 'fa_ext_halves', n_ext, 'fa_ext_nodes', n_ext_nodes, 'confidence', ifelse(use_hold, confidence, 'none'), 'confidence_asked', ifelse(use_hold, confidence_asked, 'none'), 'peak_ratio', peak_ratio, 'cp_thresh', cp_thresh, 'confidence_file', ifelse(use_hold && strcmp(confidence, 'map'), confidence_file, ''), ...
                   'reanchored_fraction', n_re / max(n_st, 1), 'coasted_fraction', n_co / max(n_st, 1), 'seeds_alive', nnz(alive_seed), ...
                   'seeds_skipped', struct('reason', {reshape(names(has), [], 1)}, 'count', {skipped_cnt(has)}));
 tt = term(alive_seed, :); tt = tt(:); tt = tt(~cellfun(@isempty, tt));
