@@ -264,6 +264,31 @@ median of 3e-4 rad in the first step between the CSD-peak zone and the combined 
 not only in the tracts that meet the zone. The scores of the combined zone on FiberCup
 are in ["The combined zone of MMF-4s"](#fibercup-clcsd) below.
 
+<a id="cp-zone"></a>
+**The zone from the planar shape of the tensor** (`mmf.confidence: cp`, 2026-12-16; a
+trial, off by default). Two bundles that cross in a voxel give a tensor shaped like a
+pancake: the two largest eigenvalues are close and the third is small. The planar
+coefficient of Westin, CP = (lambda_2 - lambda_3)/lambda_1, measures exactly that, where
+CL = (lambda_1 - lambda_2)/lambda_1 is low for a pancake and for a single bundle of low
+anisotropy alike. With `cp` the confidence is 0 in a tissue voxel whose CP is above
+`mmf.cp_thresh` (default 0.04) and 1 elsewhere, interpolated and eroded as the others
+are, so the zone of the voxels is "CP above the threshold" for any `hold_min` in (0, 1].
+The zone reads no CSD. MMF-4s still starts its zone seeds on the CSD peaks and pulls its
+coast toward them (`seed_highest_peak`, `coast_pull`), so `nim_field` provisions the
+peaks for those where either is on; for a dataset whose peaks cannot be had it says why
+and goes on, and the tracker then tracks the seeds in trusted data only, without the pull
+(warnings `mmf:noCsdSeeds`, `mmf:noCsdPull`). The zones on FiberCup are in
+["A zone with fewer false alarms"](#zone-cp-cluster) below.
+
+**Cleaning the zone by cluster size** (`mmf.zone_min_cluster`, 2026-12-16; a trial, off
+by default, with any confidence). The zone voxels are split into clusters of face
+neighbours, within each plane with `tractography.planar`, and a cluster of fewer than
+`zone_min_cluster` voxels is made trusted (its confidence is set to 1 before the
+interpolation). A real crossing is a solid block of voxels; a zone voxel on its own along
+a single bundle is noise, and without it the tract no longer starts a coast there.
+`meta.mmf.zone_cleaned_voxels` gives the number of voxels made trusted and
+`meta.mmf.zone_fraction` the zone after the cleaning. 0 = off.
+
 **A given confidence map** (`mmf.confidence: map`, 2026-11-27): the confidence is read
 from `mmf.confidence_file`, a NIfTI or MAT volume on the dataset grid, and used as CL
 is. It serves oracle tests: on FiberCup a map built from the published ground-truth
@@ -581,6 +606,40 @@ On FiberCup the NC that goes away becomes IC: once the lower X leaves the zone i
 tracts turn there (bundle 2 valid 1 007 at 0.5, 55 at 0.8). On ISMRM2015 the change is
 small (NC 1.9% to 1.3%, IC 42.4% to 44.8%). Sehun, 2026-12-16: "Yes, let's keep 0.5 for
 all schemes." The default stays 0.5.
+
+<a id="zone-cp-cluster"></a>
+#### A zone with fewer false alarms: cluster size and the planar shape (FiberCup, 2026-12-16)
+
+Only about 12% of the default zone on FiberCup is a true crossing; the rest is single
+bundle, where the coast is what loses the tract (the NC class above). Two trials, both
+off by default (Sehun, 2026-12-16: "Give a try for 1", "Try Planar coefficient CP and
+Mode of anisotropy for FiberCup test geometry.", "Apply Clusters size to CP above 0.04
+and 0.06."): `mmf.zone_min_cluster` drops the small clusters of a zone, and
+`mmf.confidence: cp` takes the zone from the planar shape of the tensor
+([the definitions](#cp-zone)). The zones, counted on the voxels (2 047 tissue voxels, 185
+voxels of true crossings; clusters of in-plane face neighbours):
+
+| zone | zone (% of tissue) | true crossings in the zone | share of the zone that is a true crossing |
+|---|--:|--:|--:|
+| `cl_csd` (the default) | 1 037 (50.7%) | 124 (67%) | 12% |
+| `cl_csd`, clusters of 5+ | 43.1% | 121 (65%) | 14% |
+| `cl_csd`, clusters of 10+ | 38.9% | 121 (65%) | 15% |
+| `cl_csd`, clusters of 20+ | 33.1% | 112 (61%) | 17% |
+| `cp`, CP above 0.04 | 832 (40.6%) | 131 (71%) | 16% |
+| `cp` 0.04, clusters of 5+ | 499 (24.4%) | 125 (68%) | 25% |
+| `cp` 0.04, clusters of 10+ | 373 (18.2%) | 117 (63%) | 31% |
+| `cp` 0.04, clusters of 20+ | 294 (14.4%) | 102 (55%) | 35% |
+| `cp`, CP above 0.06 | 337 (16.5%) | 92 (50%) | 27% |
+| `cp` 0.06, clusters of 5+ | 149 (7.3%) | 73 (39%) | 49% |
+| `cp` 0.06, clusters of 10+ | 133 (6.5%) | 72 (39%) | 54% |
+| `cp` 0.06, clusters of 20+ | 53 (2.6%) | 28 (15%) | 53% |
+
+As a score of a voxel for "true crossing or not" (area under the ROC curve over the
+tissue voxels) CP reaches 0.74 and the mode of anisotropy 0.71, where CL reaches 0.58 and
+FA 0.57. A stricter second-peak angle, the agreement of the second peak between
+neighbours and a CSD refit (lmax 6, peak threshold 0.1) were looked at too; none of them
+raised the share of true crossings in the zone as the planar shape with the cluster size
+does.
 
 ## What is not supported
 

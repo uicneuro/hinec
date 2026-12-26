@@ -895,6 +895,104 @@ classdef TestMmfTracker < matlab.unittest.TestCase
             o.mmf_confidence = 'csd_peaks';
             tc.verifyError(@() nim_tractography_mmf(nim, o), 'mmf:confidence');
         end
+        function smallZoneClustersAreTrusted(tc)
+            % mmf.zone_min_cluster (2026-12-16): zone clusters (face neighbours) of fewer voxels
+            % are trusted. One isolated low-CL voxel away from the pancakes leaves the zone at a
+            % threshold of 2; the pancakes, a cluster of many voxels, stay; 0 changes nothing.
+            nim = make_synthetic_nim('crossing');
+            L = sort(nim.eval, 4, 'descend'); cl = (L(:, :, :, 1) - L(:, :, :, 2)) ./ L(:, :, :, 1);
+            tis = nim.FA > 0; crossing = tis & cl < 0.2;
+            tc.assumeTrue(any(crossing(:)), 'the fixture has pancakes');
+            [i, j, k] = ind2sub(size(tis), find(tis & ~imdilate(crossing, true(5, 5, 5)), 1));
+            nim.eval(i, j, k, :) = reshape([1 0.95 0.9] * max(L(i, j, k, 1), eps), 1, 1, 1, 3);
+            o = tc.holdOpts('march');
+            o.seed_mask = false(size(nim.FA)); o.seed_mask(10, 30, 3) = true; o.seed_density = 1;
+            o.max_arc = 20; o.max_steps = 100;
+            evalc('[~, m0] = nim_tractography_mmf(nim, o);');
+            tc.verifyEqual(m0.mmf.zone_min_cluster, 0); tc.verifyEqual(m0.mmf.zone_cleaned_voxels, 0);
+            o.mmf_zone_min_cluster = 2;
+            evalc('[T, m2] = nim_tractography_mmf(nim, o);');
+            evalc('nim_check_tracker_output(T, m2);');
+            tc.verifyEqual(m2.mmf.zone_cleaned_voxels, 1, 'the isolated voxel only');
+            tc.verifyLessThan(m2.mmf.zone_fraction, m0.mmf.zone_fraction);
+            tc.verifyGreaterThan(m2.mmf.zone_fraction, 0, 'the pancakes stay');
+            o.mmf_zone_min_cluster = 1e9;
+            evalc('[~, mall] = nim_tractography_mmf(nim, o);');
+            tc.verifyEqual(mall.mmf.zone_fraction, 0, 'every cluster trusted');
+        end
+        function theZoneOfCpIsThePlanarTensors(tc)
+            % mmf.confidence cp (2026-12-16): the zone is where the planar shape of the tensor,
+            % CP = (lambda_2 - lambda_3)/lambda_1, is above mmf.cp_thresh. The pancakes of the
+            % crossing fixture are planar (eigenvalues hi+lo, hi+lo, 2 lo) and the single
+            % bundles are not (hi, lo, lo: CP 0). One voxel of a single bundle is given the
+            % eigenvalues 1 : 0.5 : 0.1, which CL (0.5) trusts and CP (0.4) does not: the zone
+            % of cp holds it below a threshold of 0.4 and not above, the zone of cl never.
+            % The cleaning by cluster size applies to this zone as to any other.
+            nim = make_synthetic_nim('crossing');
+            L = sort(nim.eval, 4, 'descend'); cl = (L(:, :, :, 1) - L(:, :, :, 2)) ./ L(:, :, :, 1);
+            tis = nim.FA > 0; crossing = tis & cl < 0.2;
+            tc.assumeTrue(any(crossing(:)), 'the fixture has pancakes');
+            [i, j, k] = ind2sub(size(tis), find(tis & ~imdilate(crossing, true(5, 5, 5)), 1));
+            nim.eval(i, j, k, :) = reshape([1 0.5 0.1] * max(L(i, j, k, 1), eps), 1, 1, 1, 3);
+            L = sort(nim.eval, 4, 'descend'); cp = (L(:, :, :, 2) - L(:, :, :, 3)) ./ L(:, :, :, 1);
+            cpx = min(cp(crossing));
+            tc.assumeGreaterThan(cpx, 0.45, 'the pancakes are flatter than the voxel set here');
+            o = tc.holdOpts('march');
+            o.seed_mask = false(size(nim.FA)); o.seed_mask(10, 30, 3) = true; o.seed_density = 1;
+            o.max_arc = 20; o.max_steps = 100;
+            evalc('[~, mc] = nim_tractography_mmf(nim, o);');
+            tc.verifyEqual(mc.mmf.confidence, 'cl', 'the fixture pins the tensor CL');
+            tc.verifyEqual(mc.mmf.zone_fraction, nnz(crossing) / nnz(tis), 'AbsTol', 1e-12, 'CL trusts the voxel');
+            o.mmf_confidence = 'cp';
+            evalc('[T, m] = nim_tractography_mmf(nim, o);');
+            evalc('nim_check_tracker_output(T, m);');
+            tc.verifyEqual(m.mmf.confidence, 'cp'); tc.verifyEqual(m.mmf.cp_thresh, 0.04, 'the schema default');
+            tc.verifyEqual(m.mmf.zone_fraction, (nnz(crossing) + 1) / nnz(tis), 'AbsTol', 1e-12, 'the pancakes and the voxel');
+            tc.verifyEqual(m.mmf.zone_fraction, nnz(tis & cp > 0.04) / nnz(tis), 'AbsTol', 1e-12);
+            o.mmf_cp_thresh = 0.45;
+            evalc('[~, m] = nim_tractography_mmf(nim, o);');
+            tc.verifyEqual(m.mmf.zone_fraction, nnz(crossing) / nnz(tis), 'AbsTol', 1e-12, 'the pancakes alone');
+            o.mmf_cp_thresh = 1;
+            evalc('[~, m] = nim_tractography_mmf(nim, o);');
+            tc.verifyEqual(m.mmf.zone_fraction, 0, 'no tensor is flatter than CP 1');
+            o.mmf_cp_thresh = 0.04; o.mmf_zone_min_cluster = 2;
+            evalc('[~, m] = nim_tractography_mmf(nim, o);');
+            tc.verifyEqual(m.mmf.zone_cleaned_voxels, 1, 'the isolated voxel leaves the zone of cp');
+            tc.verifyEqual(m.mmf.zone_fraction, nnz(crossing) / nnz(tis), 'AbsTol', 1e-12);
+            o.mmf_zone_min_cluster = 0; o.mmf_cp_thresh = 1.5;
+            tc.verifyError(@() quietly(@() nim_tractography_mmf(nim, o)), 'mmf:confidence');
+            o.mmf_cp_thresh = 0.04; o.mmf_confidence = 'planar';
+            tc.verifyError(@() quietly(@() nim_tractography_mmf(nim, o)), 'mmf:confidence');
+        end
+        function theFieldStepGivesCpThePeaksOfItsSeedsAndPull(tc)
+            % mmf.confidence cp reads no CSD for its zone, but MMF-4s starts its zone seeds on
+            % the CSD peaks and pulls its coast toward them: nim_field provisions the peaks
+            % where either is on (the schema defaults), and nothing where both are off. As
+            % with cl_csd a dataset without a diffusion signal is not refused, and a peaks
+            % file asked for by name that does not exist is an error.
+            nim = make_synthetic_nim('crossing');
+            tc.assumeFalse(isfield(nim, 'npeaks') || isfield(nim, 'bval'), 'the fixture has neither CSD peaks nor a diffusion signal');
+            o = struct('algorithm', 'mmf', 'mmf_hold', 'march', 'mmf_confidence', 'cp', 'mmf_seed_highest_peak', true, 'mmf_coast_pull', 0.25);
+            txt = evalc('out = nim_field(nim, o, '''');');
+            tc.verifyTrue(isequal(out, nim), 'the nim is returned as it is');
+            tc.verifyNotEmpty(strfind(txt, 'provisioning the CSD peaks for the zone seeds'), 'the peaks are asked for');
+            tc.verifyNotEmpty(strfind(txt, 'no CSD peaks for this dataset'), 'the step says that only the trusted seeds are tracked');
+            o.mmf_seed_highest_peak = false;
+            txt = evalc('nim_field(nim, o, '''');');
+            tc.verifyNotEmpty(strfind(txt, 'provisioning the CSD peaks for the zone seeds'), 'the pull alone asks for them too');
+            o.csd_peaks_file = [tempname '.mat'];
+            tc.verifyError(@() quietly(@() nim_field(nim, o, '')), 'nim_field:missingPeaksFile');
+            o = struct('algorithm', 'mmf', 'mmf_hold', 'march', 'mmf_confidence', 'cp', 'mmf_seed_highest_peak', false, 'mmf_coast_pull', 0);
+            txt = evalc('out = nim_field(nim, o, '''');');
+            tc.verifyTrue(isequal(out, nim));
+            tc.verifyEmpty(strfind(txt, 'CSD'), 'without the zone seeds and the pull nothing is provisioned');
+            o = struct('algorithm', 'mmf', 'mmf_hold', 'none', 'mmf_confidence', 'cp', 'mmf_seed_highest_peak', true, 'mmf_coast_pull', 0.25);
+            txt = evalc('nim_field(nim, o, '''');');
+            tc.verifyEmpty(strfind(txt, 'CSD'), 'with hold none nothing is provisioned');
+            o = struct('algorithm', 'mmf', 'mmf_hold', 'march', 'mmf_confidence', 'cl', 'mmf_seed_highest_peak', true, 'mmf_coast_pull', 0.25);
+            txt = evalc('nim_field(nim, o, '''');');
+            tc.verifyEmpty(strfind(txt, 'CSD'), 'cl asks for no peaks, as before');
+        end
         function theFieldStepDoesNotRefuseADatasetWithoutCsd(tc)
             % nim_field provisions the CSD peaks for mmf.confidence cl_csd, the default of
             % MMF-4s since 2026-12-09. A dataset without a diffusion signal has none: the step

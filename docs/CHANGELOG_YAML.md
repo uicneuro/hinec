@@ -1,5 +1,23 @@
 # YAML Configuration Changelog
 
+## 2026-12-16 - `mmf.zone_min_cluster` and `mmf.confidence: cp` with `mmf.cp_thresh` (trials, off by default)
+
+- Sehun, 2026-12-16: "Give a try for 1. Show the confidence zone before and after it.",
+  "Try Planar coefficient CP and Mode of anisotropy for FiberCup test geometry.", "Run
+  MMF-4s for CP above 0.04 for clusters of 5+, 10+, 20+ at Lenovo.", "Sure update hinec
+  accordingly and push it to github." The defaults of MMF-4s do not change.
+- New key `tractography.mmf.zone_min_cluster` (default `0` = off): the zone voxels are
+  split into clusters of face neighbours (within each plane with `tractography.planar`),
+  and a cluster of fewer voxels is trusted. `meta.mmf.zone_cleaned_voxels` gives the
+  number of voxels made trusted.
+- New value `cp` of `tractography.mmf.confidence`, with the new key
+  `tractography.mmf.cp_thresh` (default `0.04`, range 0 to 1): the zone is where the
+  planar shape of the tensor, CP = (lambda_2 - lambda_3)/lambda_1, is above the
+  threshold. The zone reads no CSD; `nim_field` provisions the CSD peaks for the zone
+  seeds and the pull of MMF-4s (`seed_highest_peak`, `coast_pull`) where either is on.
+  `meta.mmf.cp_thresh` records the threshold.
+- The zones on FiberCup are in `docs/MMF_TRACTOGRAPHY.md`.
+
 ## 2026-12-16 - `mmf.peak_ratio` stays 0.5 (tested 0.6, 0.7, 0.8)
 
 - Sehun, 2026-12-16: "Yes, let's keep 0.5 for all schemes." No key changes. A stricter

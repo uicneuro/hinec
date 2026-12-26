@@ -164,11 +164,13 @@ function options = nim_config_to_options(config)
     options.mmf_seed_highest_peak = t.mmf.seed_highest_peak;
     options.mmf_seed_fill_buffer = t.mmf.seed_fill_buffer;
     options.mmf_coast_pull = t.mmf.coast_pull;
+    options.mmf_zone_min_cluster = t.mmf.zone_min_cluster;
     options.mmf_seed_borrow    = t.mmf.seed_borrow;
     options.mmf_mask_stop      = t.mmf.mask_stop;
     options.mmf_fa_stop        = t.mmf.fa_stop;
     options.mmf_confidence     = t.mmf.confidence;
     options.mmf_peak_ratio     = t.mmf.peak_ratio;
+    options.mmf_cp_thresh      = t.mmf.cp_thresh;
     options.mmf_confidence_file = t.mmf.confidence_file;
 
     % --- stitching ----------------------------------------------------------
